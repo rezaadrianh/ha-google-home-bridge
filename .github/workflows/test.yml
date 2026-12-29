@@ -33,7 +33,7 @@ jobs:
 
           root = distribution("homeassistant").locate_file("homeassistant/components")
           requirements = set()
-          pending = ["cloud", "google_assistant", "alexa", "camera", "stream", "ffmpeg", "conversation", "assist_pipeline", "frontend"]
+          pending = ["cloud", "google_assistant", "alexa", "camera", "stream", "ffmpeg", "conversation", "assist_pipeline", "frontend", "hassio"]
           seen = set()
           while pending:
               component = pending.pop()
