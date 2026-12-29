@@ -1,0 +1,27 @@
+# Changelog
+
+## 1.0.0-rc.2
+
+- Expose the first test proxy before linking a new Home Assistant Link account.
+  Existing Link accounts skip the linking checkpoint.
+- Bind onboarding to the selected proxy and verify both local state transitions
+  and effective native exposure. Google discovery, control and feedback have
+  separate confirmations.
+- Convert invalid numeric mappings into form validation errors, including
+  JSON null, Boolean values and out-of-range numbers.
+- Keep saved proxy definitions when upgrading from RC1. Select the provider
+  and test device again to record the new checkpoint evidence.
+
+## 1.0.0-rc.1
+
+- Independent command destinations and feedback fields for advanced profiles.
+- Bounded conditional and delayed action sequences, reviewed HA automation
+  triggering, and Wake-on-LAN button targeting.
+- Explicit last-command feedback for switch and outlet projections.
+- Admin switch tests, manual native sync requests, and redacted diagnostics.
+- Added isolated Core regression coverage and a complete manual setup guide.
+
+## 0.3.0
+
+- Added cover, climate, humidifier, select, media, and vacuum projections.
+- Added bulk operations and the pinned Google device-type inventory.

@@ -1,0 +1,802 @@
+{
+  "reviewed_on": "2026-12-29",
+  "source": "https://developers.home.google.com/cloud-to-cloud/supported-devices",
+  "scene_source": "https://developers.home.google.com/cloud-to-cloud/guides/scene",
+  "types": {
+    "AC_UNIT": {
+      "required": [
+        "FanSpeed",
+        "OnOff",
+        "TemperatureSetting"
+      ],
+      "recommended": [],
+      "app_touch_listed": true
+    },
+    "AIRCOOLER": {
+      "required": [
+        "FanSpeed",
+        "HumiditySetting",
+        "OnOff",
+        "TemperatureSetting"
+      ],
+      "recommended": [],
+      "app_touch_listed": false
+    },
+    "AIRFRESHENER": {
+      "required": [
+        "OnOff"
+      ],
+      "recommended": [
+        "Modes",
+        "Toggles"
+      ],
+      "app_touch_listed": false
+    },
+    "AIRPURIFIER": {
+      "required": [
+        "OnOff"
+      ],
+      "recommended": [
+        "FanSpeed",
+        "SensorState"
+      ],
+      "app_touch_listed": true
+    },
+    "AUDIO_VIDEO_RECEIVER": {
+      "required": [
+        "InputSelector",
+        "MediaState",
+        "OnOff",
+        "TransportControl",
+        "Volume"
+      ],
+      "recommended": [
+        "AppSelector"
+      ],
+      "app_touch_listed": false
+    },
+    "AWNING": {
+      "required": [
+        "OpenClose"
+      ],
+      "recommended": [],
+      "app_touch_listed": false
+    },
+    "BATHTUB": {
+      "required": [],
+      "recommended": [
+        "Fill",
+        "TemperatureControl",
+        "StartStop"
+      ],
+      "app_touch_listed": true
+    },
+    "BED": {
+      "required": [
+        "Modes"
+      ],
+      "recommended": [
+        "Scene"
+      ],
+      "app_touch_listed": false
+    },
+    "BLANKET": {
+      "required": [],
+      "recommended": [
+        "OnOff",
+        "Modes",
+        "Toggles"
+      ],
+      "app_touch_listed": false
+    },
+    "BLENDER": {
+      "required": [
+        "OnOff"
+      ],
+      "recommended": [
+        "Cook",
+        "StartStop",
+        "Timer"
+      ],
+      "app_touch_listed": false
+    },
+    "BLINDS": {
+      "required": [
+        "OpenClose"
+      ],
+      "recommended": [
+        "Rotation"
+      ],
+      "app_touch_listed": false
+    },
+    "BOILER": {
+      "required": [
+        "OnOff"
+      ],
+      "recommended": [
+        "TemperatureControl"
+      ],
+      "app_touch_listed": false
+    },
+    "CAMERA": {
+      "required": [
+        "CameraStream"
+      ],
+      "recommended": [],
+      "app_touch_listed": true
+    },
+    "CARBON_MONOXIDE_DETECTOR": {
+      "required": [
+        "SensorState"
+      ],
+      "recommended": [],
+      "app_touch_listed": false
+    },
+    "CHARGER": {
+      "required": [
+        "EnergyStorage"
+      ],
+      "recommended": [],
+      "app_touch_listed": false
+    },
+    "CLOSET": {
+      "required": [
+        "OpenClose"
+      ],
+      "recommended": [],
+      "app_touch_listed": false
+    },
+    "COFFEE_MAKER": {
+      "required": [
+        "OnOff"
+      ],
+      "recommended": [
+        "Cook",
+        "TemperatureControl"
+      ],
+      "app_touch_listed": true
+    },
+    "COOKTOP": {
+      "required": [
+        "OnOff"
+      ],
+      "recommended": [
+        "Cook",
+        "Timer"
+      ],
+      "app_touch_listed": false
+    },
+    "CURTAIN": {
+      "required": [
+        "OpenClose"
+      ],
+      "recommended": [],
+      "app_touch_listed": false
+    },
+    "DEHUMIDIFIER": {
+      "required": [
+        "OnOff"
+      ],
+      "recommended": [
+        "FanSpeed",
+        "HumiditySetting",
+        "StartStop"
+      ],
+      "app_touch_listed": false
+    },
+    "DEHYDRATOR": {
+      "required": [
+        "OnOff"
+      ],
+      "recommended": [
+        "Cook",
+        "StartStop",
+        "Timer"
+      ],
+      "app_touch_listed": false
+    },
+    "DISHWASHER": {
+      "required": [
+        "StartStop"
+      ],
+      "recommended": [
+        "OnOff",
+        "RunCycle"
+      ],
+      "app_touch_listed": true
+    },
+    "DOOR": {
+      "required": [
+        "OpenClose"
+      ],
+      "recommended": [
+        "LockUnlock"
+      ],
+      "app_touch_listed": false
+    },
+    "DOORBELL": {
+      "required": [],
+      "recommended": [
+        "ObjectDetection",
+        "CameraStream"
+      ],
+      "app_touch_listed": false
+    },
+    "DRAWER": {
+      "required": [
+        "OpenClose"
+      ],
+      "recommended": [],
+      "app_touch_listed": false
+    },
+    "DRYER": {
+      "required": [
+        "StartStop"
+      ],
+      "recommended": [
+        "Modes",
+        "OnOff",
+        "RunCycle",
+        "Toggles"
+      ],
+      "app_touch_listed": true
+    },
+    "FAN": {
+      "required": [
+        "FanSpeed",
+        "OnOff"
+      ],
+      "recommended": [],
+      "app_touch_listed": true
+    },
+    "FAUCET": {
+      "required": [],
+      "recommended": [
+        "Dispense",
+        "StartStop",
+        "TemperatureControl"
+      ],
+      "app_touch_listed": false
+    },
+    "FIREPLACE": {
+      "required": [],
+      "recommended": [
+        "Modes",
+        "Toggles",
+        "OnOff"
+      ],
+      "app_touch_listed": false
+    },
+    "FREEZER": {
+      "required": [
+        "TemperatureControl"
+      ],
+      "recommended": [],
+      "app_touch_listed": false
+    },
+    "FRYER": {
+      "required": [
+        "OnOff"
+      ],
+      "recommended": [
+        "Cook",
+        "StartStop",
+        "Timer"
+      ],
+      "app_touch_listed": false
+    },
+    "GAME_CONSOLE": {
+      "required": [
+        "AppSelector",
+        "MediaState",
+        "OnOff",
+        "TransportControl"
+      ],
+      "recommended": [
+        "InputSelector",
+        "Volume"
+      ],
+      "app_touch_listed": false
+    },
+    "GARAGE": {
+      "required": [
+        "OpenClose"
+      ],
+      "recommended": [
+        "LockUnlock"
+      ],
+      "app_touch_listed": false
+    },
+    "GATE": {
+      "required": [
+        "OpenClose"
+      ],
+      "recommended": [
+        "LockUnlock"
+      ],
+      "app_touch_listed": false
+    },
+    "GRILL": {
+      "required": [
+        "StartStop"
+      ],
+      "recommended": [
+        "Cook",
+        "OnOff",
+        "Timer"
+      ],
+      "app_touch_listed": false
+    },
+    "HEATER": {
+      "required": [
+        "TemperatureSetting"
+      ],
+      "recommended": [
+        "FanSpeed"
+      ],
+      "app_touch_listed": true
+    },
+    "HOOD": {
+      "required": [
+        "OnOff"
+      ],
+      "recommended": [
+        "Brightness",
+        "FanSpeed"
+      ],
+      "app_touch_listed": false
+    },
+    "HUMIDIFIER": {
+      "required": [
+        "OnOff"
+      ],
+      "recommended": [
+        "FanSpeed",
+        "HumiditySetting",
+        "StartStop"
+      ],
+      "app_touch_listed": true
+    },
+    "KETTLE": {
+      "required": [
+        "OnOff"
+      ],
+      "recommended": [
+        "TemperatureControl"
+      ],
+      "app_touch_listed": false
+    },
+    "LIGHT": {
+      "required": [
+        "OnOff"
+      ],
+      "recommended": [
+        "ColorSetting",
+        "Brightness"
+      ],
+      "app_touch_listed": true
+    },
+    "LOCK": {
+      "required": [
+        "LockUnlock"
+      ],
+      "recommended": [],
+      "app_touch_listed": false
+    },
+    "MICROWAVE": {
+      "required": [
+        "StartStop"
+      ],
+      "recommended": [
+        "Cook",
+        "Timer"
+      ],
+      "app_touch_listed": false
+    },
+    "MOP": {
+      "required": [
+        "StartStop"
+      ],
+      "recommended": [
+        "Dock",
+        "EnergyStorage",
+        "Locator",
+        "OnOff",
+        "RunCycle"
+      ],
+      "app_touch_listed": false
+    },
+    "MOWER": {
+      "required": [
+        "StartStop"
+      ],
+      "recommended": [
+        "Dock",
+        "EnergyStorage",
+        "Locator",
+        "OnOff",
+        "RunCycle"
+      ],
+      "app_touch_listed": false
+    },
+    "MULTICOOKER": {
+      "required": [
+        "OnOff"
+      ],
+      "recommended": [
+        "Cook",
+        "StartStop",
+        "Timer"
+      ],
+      "app_touch_listed": false
+    },
+    "NETWORK": {
+      "required": [
+        "NetworkControl"
+      ],
+      "recommended": [
+        "Reboot",
+        "SoftwareUpdate"
+      ],
+      "app_touch_listed": false
+    },
+    "OUTLET": {
+      "required": [
+        "OnOff"
+      ],
+      "recommended": [],
+      "app_touch_listed": true
+    },
+    "OVEN": {
+      "required": [
+        "OnOff"
+      ],
+      "recommended": [
+        "Cook",
+        "TemperatureControl",
+        "Timer"
+      ],
+      "app_touch_listed": true
+    },
+    "PERGOLA": {
+      "required": [
+        "OpenClose"
+      ],
+      "recommended": [
+        "Rotation"
+      ],
+      "app_touch_listed": false
+    },
+    "PETFEEDER": {
+      "required": [
+        "Dispense"
+      ],
+      "recommended": [
+        "OnOff",
+        "StartStop"
+      ],
+      "app_touch_listed": false
+    },
+    "PRESSURECOOKER": {
+      "required": [
+        "OnOff"
+      ],
+      "recommended": [
+        "Cook",
+        "Timer"
+      ],
+      "app_touch_listed": false
+    },
+    "PUMP": {
+      "required": [
+        "OnOff"
+      ],
+      "recommended": [],
+      "app_touch_listed": false
+    },
+    "RADIATOR": {
+      "required": [
+        "OnOff"
+      ],
+      "recommended": [
+        "Modes",
+        "Toggles"
+      ],
+      "app_touch_listed": true
+    },
+    "REFRIGERATOR": {
+      "required": [
+        "TemperatureControl"
+      ],
+      "recommended": [],
+      "app_touch_listed": false
+    },
+    "REMOTECONTROL": {
+      "required": [
+        "InputSelector",
+        "MediaState",
+        "OnOff",
+        "TransportControl",
+        "Volume"
+      ],
+      "recommended": [
+        "AppSelector",
+        "Channel"
+      ],
+      "app_touch_listed": true
+    },
+    "ROUTER": {
+      "required": [
+        "NetworkControl"
+      ],
+      "recommended": [
+        "Reboot",
+        "SoftwareUpdate"
+      ],
+      "app_touch_listed": false
+    },
+    "SCENE": {
+      "required": [
+        "Scene"
+      ],
+      "recommended": [],
+      "app_touch_listed": false
+    },
+    "SECURITYSYSTEM": {
+      "required": [
+        "ArmDisarm"
+      ],
+      "recommended": [
+        "StatusReport"
+      ],
+      "app_touch_listed": false
+    },
+    "SENSOR": {
+      "required": [],
+      "recommended": [
+        "SensorState",
+        "EnergyStorage"
+      ],
+      "app_touch_listed": false
+    },
+    "SETTOP": {
+      "required": [
+        "AppSelector",
+        "MediaState",
+        "Channel",
+        "OnOff",
+        "TransportControl"
+      ],
+      "recommended": [
+        "Volume"
+      ],
+      "app_touch_listed": true
+    },
+    "SHOWER": {
+      "required": [],
+      "recommended": [
+        "StartStop",
+        "TemperatureControl"
+      ],
+      "app_touch_listed": false
+    },
+    "SHUTTER": {
+      "required": [
+        "OpenClose"
+      ],
+      "recommended": [
+        "Rotation"
+      ],
+      "app_touch_listed": false
+    },
+    "SMOKE_DETECTOR": {
+      "required": [
+        "SensorState"
+      ],
+      "recommended": [],
+      "app_touch_listed": false
+    },
+    "SOUNDBAR": {
+      "required": [
+        "MediaState",
+        "OnOff",
+        "TransportControl",
+        "Volume"
+      ],
+      "recommended": [
+        "AppSelector",
+        "InputSelector"
+      ],
+      "app_touch_listed": false
+    },
+    "SOUSVIDE": {
+      "required": [
+        "OnOff"
+      ],
+      "recommended": [
+        "Cook",
+        "StartStop",
+        "Timer"
+      ],
+      "app_touch_listed": false
+    },
+    "SPEAKER": {
+      "required": [
+        "MediaState",
+        "OnOff",
+        "TransportControl",
+        "Volume"
+      ],
+      "recommended": [
+        "AppSelector",
+        "InputSelector"
+      ],
+      "app_touch_listed": false
+    },
+    "SPRINKLER": {
+      "required": [
+        "StartStop"
+      ],
+      "recommended": [
+        "Timer"
+      ],
+      "app_touch_listed": true
+    },
+    "STANDMIXER": {
+      "required": [
+        "OnOff"
+      ],
+      "recommended": [
+        "Cook",
+        "StartStop"
+      ],
+      "app_touch_listed": false
+    },
+    "STREAMING_BOX": {
+      "required": [
+        "AppSelector",
+        "MediaState",
+        "OnOff",
+        "TransportControl",
+        "Volume"
+      ],
+      "recommended": [
+        "Channel",
+        "InputSelector"
+      ],
+      "app_touch_listed": false
+    },
+    "STREAMING_SOUNDBAR": {
+      "required": [
+        "AppSelector",
+        "MediaState",
+        "OnOff",
+        "TransportControl",
+        "Volume"
+      ],
+      "recommended": [
+        "InputSelector"
+      ],
+      "app_touch_listed": false
+    },
+    "STREAMING_STICK": {
+      "required": [
+        "AppSelector",
+        "MediaState",
+        "TransportControl",
+        "Volume"
+      ],
+      "recommended": [
+        "OnOff"
+      ],
+      "app_touch_listed": false
+    },
+    "SWITCH": {
+      "required": [
+        "OnOff"
+      ],
+      "recommended": [
+        "Brightness"
+      ],
+      "app_touch_listed": true
+    },
+    "THERMOSTAT": {
+      "required": [
+        "TemperatureSetting"
+      ],
+      "recommended": [],
+      "app_touch_listed": true
+    },
+    "TV": {
+      "required": [
+        "AppSelector",
+        "InputSelector",
+        "MediaState",
+        "OnOff",
+        "TransportControl",
+        "Volume"
+      ],
+      "recommended": [
+        "Channel"
+      ],
+      "app_touch_listed": false
+    },
+    "VACUUM": {
+      "required": [
+        "StartStop"
+      ],
+      "recommended": [
+        "Dock",
+        "EnergyStorage",
+        "Locator",
+        "OnOff",
+        "RunCycle"
+      ],
+      "app_touch_listed": false
+    },
+    "VALVE": {
+      "required": [
+        "OpenClose"
+      ],
+      "recommended": [],
+      "app_touch_listed": false
+    },
+    "WASHER": {
+      "required": [
+        "StartStop"
+      ],
+      "recommended": [
+        "Modes",
+        "OnOff",
+        "RunCycle",
+        "Toggles"
+      ],
+      "app_touch_listed": true
+    },
+    "WATERHEATER": {
+      "required": [
+        "OnOff"
+      ],
+      "recommended": [
+        "TemperatureControl"
+      ],
+      "app_touch_listed": false
+    },
+    "WATERPURIFIER": {
+      "required": [],
+      "recommended": [
+        "OnOff",
+        "SensorState"
+      ],
+      "app_touch_listed": false
+    },
+    "WATERSOFTENER": {
+      "required": [],
+      "recommended": [
+        "OnOff",
+        "SensorState"
+      ],
+      "app_touch_listed": false
+    },
+    "WINDOW": {
+      "required": [
+        "OpenClose"
+      ],
+      "recommended": [
+        "LockUnlock"
+      ],
+      "app_touch_listed": false
+    },
+    "YOGURTMAKER": {
+      "required": [
+        "OnOff"
+      ],
+      "recommended": [
+        "Cook",
+        "StartStop",
+        "Timer"
+      ],
+      "app_touch_listed": false
+    }
+  }
+}

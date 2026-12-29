@@ -1,0 +1,43 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Set up HA Google Home Bridge",
+        "description": "Create the bridge and add devices from its integration options."
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "The bridge is already installed."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Manage virtual devices",
+        "data": {
+          "operation": "Operation",
+          "device": "Existing device ID",
+          "name": "Name",
+          "profile": "Representation",
+          "source": "State source",
+          "on": "On or activate actions",
+          "off": "Off actions",
+          "enabled": "Enable commands from Home Assistant and linked assistants",
+          "state_sources": "Power feedback entities",
+          "aggregation": "Power feedback rule",
+          "brightness_target": "Light that receives brightness",
+          "color_target": "Light that receives RGB",
+          "speed_target": "Fan that receives speed",
+          "command_targets": "Advanced command targets (JSON)",
+          "feedback": "Advanced feedback sources (JSON)",
+          "optimistic": "Switch/outlet only: show last completed command for 30 seconds without feedback"
+        }
+      }
+    },
+    "error": {
+      "invalid": "Check the device ID, source and required action mappings.",
+      "unsafe": "The sequence contains an action or target that cannot be exposed safely.",
+      "invalid_mapping": "Check the JSON fields, entity IDs and supported profile targets."
+    }
+  }
+}

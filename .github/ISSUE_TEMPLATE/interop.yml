@@ -1,0 +1,31 @@
+name: Google Home interoperability
+description: Report a problem observed in Home Assistant or Google Home
+body:
+  - type: input
+    id: versions
+    attributes:
+      label: Bridge version, Home Assistant version and installation type
+    validations:
+      required: true
+  - type: dropdown
+    id: provider
+    attributes:
+      label: Exposure provider
+      options:
+        - Home Assistant Link
+        - Manual Cloud-to-cloud
+        - Local Home Assistant only
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Device profile, steps, expected result and observed result
+      description: Include app platform, locale, and whether the source state changed in Home Assistant.
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostic
+    attributes:
+      label: Optional redacted diagnostics
+      description: Do not attach OAuth tokens, PINs, webhook URLs, or service-account keys.
