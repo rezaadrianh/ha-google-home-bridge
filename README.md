@@ -5,7 +5,7 @@ Connect Home Assistant devices to Google Home through Home Assistant Link or you
 ## Quick start
 
 1. In **HACS → ⋮ → Custom repositories**, add `https://github.com/rezaadrianh/ha-google-home-bridge` as an **Integration**.
-2. Open **HA Google Home Bridge**, select **Download**, then select **v1.0.0-rc.5**. Enable pre-releases for the repository if the version is hidden. Restart Home Assistant.
+2. Open **HA Google Home Bridge**, select **Download**, then select **v1.0.0-rc.6**. Enable pre-releases for the repository if the version is hidden. Restart Home Assistant.
 3. Open **Settings → Devices & services → Integrations → Add integration** and search for **HA Google Home Bridge**. If you are updating an existing install, open the configured integration instead.
 4. On the integration page, select **Add service**. Pick a lamp or another entity. Select **Use original entity** to retain the native controls it supports.
 5. From the integration page, open the Bridge configuration panel. Select your Google Home connection and test the device. The wizard will guide you through exposure and verification.

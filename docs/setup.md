@@ -4,7 +4,7 @@
 
 1. Back up Home Assistant.
 2. Open **HACS → ⋮ → Custom repositories**. Add `https://github.com/rezaadrianh/ha-google-home-bridge` as an **Integration**. If your Home Assistant version offers custom integration repositories in **Marketplace**, you can also use that route.
-3. Open **HA Google Home Bridge** in HACS, select **Download**, and choose **v1.0.0-rc.5**. Show pre-releases if the version is hidden. If HACS offers **Redownload**, open it and select the newer tag.
+3. Open **HA Google Home Bridge** in HACS, select **Download**, and choose **v1.0.0-rc.6**. Show pre-releases if the version is hidden. If HACS offers **Redownload**, open it and select the newer tag.
 4. Restart Home Assistant. For a new install, open **Settings → Devices & services → Integrations → Add integration** and search for **HA Google Home Bridge**. For an update, find the existing card in **Integrations** after restarting.
 5. Open the **HA Google Home Bridge** card. You can add devices with **Add service**, then open the configuration panel from the same page.
 

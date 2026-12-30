@@ -4,12 +4,14 @@ from pathlib import Path
 import shutil
 import tempfile
 from types import SimpleNamespace
+from unittest.mock import patch
 
 from aiohttp import ClientSession
 import yaml
 from homeassistant import bootstrap, config_entries, core, loader
 from homeassistant.auth.const import GROUP_ID_ADMIN, GROUP_ID_USER
 from homeassistant.components.cloud.const import DATA_CLOUD
+from homeassistant.components.google_assistant.const import DATA_CONFIG as GOOGLE_YAML_CONFIG
 from homeassistant.components.homeassistant.exposed_entities import async_should_expose
 from homeassistant.components.light import DATA_COMPONENT as DATA_LIGHT, ColorMode, LightEntity
 from homeassistant.helpers import device_registry, entity_registry
@@ -55,8 +57,20 @@ async def wizard_smoke(hass, entry, entity_id):
                 return result
 
             result = await call("status")
+            assert result["result"]["manual_available"]
             [device] = result["result"]["devices"]
             assert device["entity_id"] == entity_id
+            # Core can still mark the integration loaded after its YAML entry
+            # has been removed. A component marker must not hide fresh setup.
+            yaml_config = hass.data.pop(GOOGLE_YAML_CONFIG, None)
+            try:
+                assert "google_assistant" in hass.config.components
+                with patch("custom_components.ha_google_home_bridge.panel.provider_config", return_value=None):
+                    reset = (await call("status"))["result"]
+                    assert not reset["manual_available"], reset
+            finally:
+                if yaml_config is not None:
+                    hass.data[GOOGLE_YAML_CONFIG] = yaml_config
             next_id += 1
             await ws.send_json({"id": next_id, "type": "get_panels"})
             panels = (await ws.receive_json())["result"]

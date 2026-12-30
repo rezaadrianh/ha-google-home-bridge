@@ -7,6 +7,7 @@ from uuid import uuid4
 import voluptuous as vol
 
 from homeassistant.components import frontend, panel_custom, websocket_api
+from homeassistant.components.google_assistant.const import DATA_CONFIG as GOOGLE_YAML_CONFIG
 from homeassistant.components.http import KEY_HASS, KEY_HASS_USER, HomeAssistantView, StaticPathConfig, require_admin
 from homeassistant.core import Context, callback
 from homeassistant.exceptions import HomeAssistantError
@@ -52,7 +53,7 @@ async def async_register(hass):
 async def async_show(hass):
     await panel_custom.async_register_panel(
         hass, webcomponent_name="ha-google-home-bridge", frontend_url_path=PANEL,
-        module_url=URL + "?v=5", require_admin=True, config_panel_domain=DOMAIN,
+        module_url=URL + "?v=6", require_admin=True, config_panel_domain=DOMAIN,
     )
 
 
@@ -106,7 +107,7 @@ async def status(hass, connection, msg):
             if _test_source(registry, state)
         ],
         "areas": [{"id": area.id, "name": area.name} for area in ar.async_get(hass).async_list_areas()],
-        "manual_available": "google_assistant" in hass.config.components,
+        "manual_available": manual is not None or GOOGLE_YAML_CONFIG in hass.data,
         "manual_linked": bool((await provider_status(hass, "manual")).get("linked")),
         "manual_sync_available": hass.services.has_service("google_assistant", "request_sync"),
         "link_available": "cloud" in hass.config.components,

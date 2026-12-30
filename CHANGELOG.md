@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.0-rc.6
+
+- Offer fresh Google Developer project setup after manual Google Home YAML is removed, even when Home Assistant still marks the Google Home component as loaded.
+
 ## 1.0.0-rc.5
 
 - Open the Bridge from **Integrations** and use **Add service** to add a native entity or virtual device.
