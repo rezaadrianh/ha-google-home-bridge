@@ -1,9 +1,11 @@
 """Export capability counts without entity names, credentials or action data."""
 from collections import Counter
 
+from .devices import definitions
+
 
 async def async_get_config_entry_diagnostics(hass, entry):
-    devices = entry.options.get("devices", {}).values()
+    devices = definitions(entry).values()
     profiles = Counter(device["profile"] for device in devices)
     return {
         "definition_count": sum(profiles.values()),

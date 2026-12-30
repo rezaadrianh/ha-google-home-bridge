@@ -99,11 +99,12 @@ def _validate(sequence, lookup, depth, budget, resolve_automation):
                     type(channel) is not int or not 0 <= channel <= 255 for channel in value
                 ):
                     return False
-            elif key not in {"brightness", "percentage", "value"} or type(value) not in (int, float) or not isfinite(value):
+            elif key not in {"brightness", "percentage", "value", "color_temp_kelvin"} or type(value) not in (int, float) or not isfinite(value):
                 return False
             elif (
                 (key == "brightness" and not 0 <= value <= 255)
                 or (key == "percentage" and not 0 <= value <= 100)
+                or (key == "color_temp_kelvin" and (service != "light.turn_on" or type(value) is not int or not 1000 <= value <= 40000))
             ):
                 return False
     return True

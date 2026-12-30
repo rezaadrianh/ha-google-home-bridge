@@ -14,7 +14,7 @@ from yaml.nodes import MappingNode, ScalarNode
 
 DOMAIN = "google_assistant"
 KEY_FILE = "ghb_google_home_service_account.json"
-ENTITY_ID = re.compile(r"switch\.[a-z0-9_]+\Z")
+ENTITY_ID = re.compile(r"[a-z0-9_]+\.[a-z0-9_]+\Z")
 PROJECT_ID = re.compile(r"[a-z][a-z0-9-]{4,28}[a-z0-9]\Z")
 
 
@@ -88,21 +88,21 @@ def _include(config_dir, container, node):
     return path, text, _compose(text)
 
 
-def _set_exposure(text, mapping, parent, entity_id):
+def _set_exposure(text, mapping, parent, entity_id, exposed):
     entries = _mapping(mapping)
     if entity_id not in entries:
-        return _insert(text, mapping, [f"{entity_id}:", "  expose: true"], parent)
+        return _insert(text, mapping, [f"{entity_id}:", f"  expose: {exposed}"], parent)
     key, node = entries[entity_id]
     entry = _mapping(node)
     if "expose" not in entry:
-        return _insert(text, node, ["expose: true"], key)
-    exposed = entry["expose"][1]
+        return _insert(text, node, [f"expose: {exposed}"], key)
+    value = entry["expose"][1]
     if (
-        not isinstance(exposed, ScalarNode) or exposed.tag != "tag:yaml.org,2002:bool"
-        or exposed.start_mark.index < entry["expose"][0].end_mark.index
+        not isinstance(value, ScalarNode) or value.tag != "tag:yaml.org,2002:bool"
+        or value.start_mark.index < entry["expose"][0].end_mark.index
     ):
         raise ManualConfigError("The existing expose value is controlled by a secret, alias, or unsupported YAML.")
-    return text[:exposed.start_mark.index] + "true" + text[exposed.end_mark.index:]
+    return text[:value.start_mark.index] + exposed + text[value.end_mark.index:]
 
 
 def _clean_key(project, key):
@@ -120,10 +120,16 @@ def _clean_key(project, key):
     return json.dumps({"client_email": key["client_email"], "private_key": key["private_key"]}) + "\n"
 
 
-def prepare(config_dir, load, entity_id, *, project=None, key=None):
+def prepare(config_dir, load, entity_id, *, project=None, key=None, expose=True):
     """Prepare an edit, preserving every unrelated YAML value and text."""
-    if not ENTITY_ID.fullmatch(entity_id or ""):
-        raise ManualConfigError("Select the tested proxy switch first.")
+    entity_ids = [entity_id] if isinstance(entity_id, str) else entity_id or []
+    if not entity_ids or any(not isinstance(item, str) or not ENTITY_ID.fullmatch(item) for item in entity_ids):
+        raise ManualConfigError("Select a valid Home Assistant entity first.")
+    entity_ids = list(dict.fromkeys(entity_ids))
+    exposed = "true" if expose else "false"
+    entity_lines = [
+        line for item in entity_ids for line in (f"{item}:", f"  expose: {exposed}")
+    ]
     config_dir = config_dir.resolve()
     path = config_dir / "configuration.yaml"
     original = _read(path)
@@ -140,6 +146,8 @@ def prepare(config_dir, load, entity_id, *, project=None, key=None):
     if DOMAIN not in root:
         if DOMAIN in config:
             raise ManualConfigError("Google Home is configured by an include the wizard cannot identify.")
+        if not expose:
+            raise ManualConfigError("Set up Google Home in Home Assistant first.")
         credential = _clean_key(project, key)
         key_path = config_dir / KEY_FILE
         if key_path.exists() or key_path.is_symlink():
@@ -147,12 +155,12 @@ def prepare(config_dir, load, entity_id, *, project=None, key=None):
         google = {
             "project_id": project, "service_account": json.loads(credential),
             "report_state": True, "expose_by_default": False,
-            "entity_config": {entity_id: {"expose": True}},
+            "entity_config": {item: {"expose": True} for item in entity_ids},
         }
         lines = [
             "google_assistant:", f"  project_id: {project}", f"  service_account: !include {KEY_FILE}",
             "  report_state: true", "  expose_by_default: false", "  entity_config:",
-            f"    {entity_id}:", "      expose: true",
+            *("    " + line for line in entity_lines),
         ]
         updated = original.rstrip("\r\n") + "\n\n" + "\n".join(lines) + "\n"
         expected[DOMAIN] = google
@@ -164,9 +172,12 @@ def prepare(config_dir, load, entity_id, *, project=None, key=None):
     if not isinstance(google, dict) or not google.get("project_id"):
         raise ManualConfigError("Home Assistant already has an incomplete Google Home YAML configuration.")
     current_entities = google.setdefault("entity_config", {})
-    if not isinstance(current_entities, dict) or not isinstance(current_entities.get(entity_id, {}), dict):
+    if not isinstance(current_entities, dict) or any(
+        not isinstance(current_entities.get(item, {}), dict) for item in entity_ids
+    ):
         raise ManualConfigError("The existing entity_config is not a supported mapping.")
-    current_entities.setdefault(entity_id, {})["expose"] = True
+    for item in entity_ids:
+        current_entities.setdefault(item, {})["expose"] = expose
     parent, node = root[DOMAIN]
     expected_file = expected
     if node.tag == "!include" and isinstance(node, ScalarNode):
@@ -174,13 +185,23 @@ def prepare(config_dir, load, entity_id, *, project=None, key=None):
         parent, expected_file = None, google
     properties = _mapping(node)
     if "entity_config" not in properties:
-        updated = _insert(original, node, ["entity_config:", f"  {entity_id}:", "    expose: true"], parent)
+        updated = _insert(original, node, ["entity_config:", *("  " + line for line in entity_lines)], parent)
     else:
         parent, entities = properties["entity_config"]
         if entities.tag == "!include" and isinstance(entities, ScalarNode):
             path, original, entities = _include(config_dir, path, entities)
             parent, expected_file = None, current_entities
-        updated = _set_exposure(original, entities, parent, entity_id)
+        updated = original
+        for index, item in enumerate(entity_ids):
+            if index:
+                current_node = _compose(updated)
+                if expected_file is expected:
+                    _, current_node = _mapping(current_node)[DOMAIN]
+                if expected_file is current_entities:
+                    parent, entities = None, current_node
+                else:
+                    parent, entities = _mapping(current_node)["entity_config"]
+            updated = _set_exposure(updated, entities, parent, item, exposed)
     return Edit(path, original, updated, expected, expected_file)
 
 

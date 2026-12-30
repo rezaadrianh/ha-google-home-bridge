@@ -98,6 +98,21 @@ class ManualConfigTests(unittest.TestCase):
             manual.apply(self.root, edit, read_yaml, lambda _: None)
         self.assertEqual(self.config.read_text(encoding="utf-8"), newer)
 
+    def test_bulk_exposure_updates_only_selected_entities(self):
+        prior = (
+            "# Keep this comment\ngoogle_assistant:\n  project_id: existing-project\n"
+            "  entity_config:\n    light.desk:\n      expose: true\n"
+            "    fan.room:\n      expose: true\n    switch.other:\n      expose: true\n"
+        )
+        self.config.write_text(prior, encoding="utf-8")
+        edit = manual.prepare(self.root, read_yaml, ["light.desk", "fan.room", "sensor.temp"], expose=False)
+        manual.apply(self.root, edit, read_yaml, lambda _: None)
+        result = read_yaml(self.config)["google_assistant"]["entity_config"]
+        self.assertEqual(result, {
+            "light.desk": {"expose": False}, "fan.room": {"expose": False},
+            "sensor.temp": {"expose": False}, "switch.other": {"expose": True},
+        })
+
     def test_packages_and_duplicate_keys_are_left_alone(self):
         for text in (
             "homeassistant:\n  packages:\n    sample:\n      google_assistant: {}\n",

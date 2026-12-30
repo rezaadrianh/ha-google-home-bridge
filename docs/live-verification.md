@@ -5,12 +5,14 @@ Google Home app version, locale, device profile and actual result.
 
 | Scenario | Expected result |
 | --- | --- |
-| HACS and Marketplace install | Integration can be added, opens its panel and survives a restart |
+| HACS and Marketplace install | The integration appears in Integrations. Add service opens the device wizard and the saved record appears on the integration page. |
+| Upgrade from RC4 | Desklamp keeps its existing device registry ID, entity ID, provider exposure and matching tests. |
 | New Link | Select a proxy, verify ON and OFF, expose before linking, then confirm discovery, a Google command and state feedback |
 | Existing Link | The wizard skips creating a new account link. Verify exposure, discovery and both control directions |
 | Link with YAML filter | The panel directs the user to the existing YAML path |
 | Manual onboarding | Follow the in-panel Google Console and HomeGraph instructions, apply the HA configuration and verify linking, discovery, control and state feedback |
-| Brightness and RGB | Each app adjustment calls its target and physical feedback updates the proxy |
+| Native light | A dimmable light appears as Light. Set it to 50% in Google Home, then change the brightness in HA and verify the new value in Google Home. Verify RGB and Kelvin only if the lamp supports them. |
+| Virtual light adjustments | App adjustments reach the mapped targets. Feedback follows each mapped light. |
 | Fan percentage | Percentage reaches the native fan; zero uses the mapped OFF action |
 | Composite state | Source changes update all/any feedback; missing input makes the proxy unavailable |
 | Remove or rename a source | Registry renames preserve binding; removed sources do not bind to unrelated IDs |
@@ -19,17 +21,8 @@ Google Home app version, locale, device profile and actual result.
 | Advanced profiles | Match actual Core traits for cover, climate, humidifier, select, media player and vacuum; record missing traits |
 | Bulk operations | Preview selected IDs, verify only selected devices change and inspect each reported failure |
 
-The isolated Core smoke test covers setup and options, proxy state
-propagation, wizard checkpoints, bulk dispatch, and the native exposure
-API. Its Link cases use simulated connection status with the actual HA
-exposure API. Manual fulfillment uses a local test account with exposure
-denied by default and two explicitly listed hidden proxies. It checks
-SYNC, QUERY and EXECUTE. It verifies automatic manual exposure preserves
-existing YAML and that new manual setup saves a separate local credential file.
-It also covers invalid numeric mapping input and
-an advanced shade projection becoming unavailable when feedback is lost.
+The isolated Core smoke test exercises a native Add service flow, registry migration, proxy state propagation, wizard checkpoints, bulk operations, and the native exposure API. Its Link cases simulate cloud connection status and use the actual HA exposure API. The manual path uses a local HA test account and real fulfillment handlers. It checks SYNC, QUERY and EXECUTE, including brightness, RGB, and Kelvin for an original light, selected YAML changes and a separate local credential file. The JavaScript tests exercise progress, separate setup instructions, and contextual device actions.
 
-No Google Home app or Link cloud result has been recorded. Unit tests cover
-the action policy, the all/any power reducer and the pinned Google catalog.
-Run the local smoke test with `python tests/core_smoke.py` in a venv with
-one of the supported Home Assistant Core versions installed.
+The RC4 Desklamp switch passed discovery, app control, and feedback on a user installation with a Google Developer project. Repeat those checks on RC5 for the original dimmable light and for Home Assistant Link. The automated tests do not connect to a Google account or report a live app result.
+
+Run the local smoke test with `python tests/core_smoke.py` in a venv with one of the supported Home Assistant Core versions and the native test dependencies in CI.

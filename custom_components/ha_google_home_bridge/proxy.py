@@ -13,13 +13,16 @@ from homeassistant.helpers.script import Script, async_validate_actions_config
 
 from . import DOMAIN
 from .actions import validate_hass_sequence
+from .devices import subentries
 from .state import aggregate_power
 
 
 def add_proxies(entry, add, entity_class, profiles):
     """Add the projections belonging to one platform."""
-    add(entity_class(key, definition) for key, definition in entry.options.get("devices", {}).items()
-        if definition["profile"] in profiles)
+    for key, item in subentries(entry).items():
+        definition = item.data
+        if definition.get("mode") != "native" and definition["profile"] in profiles:
+            add([entity_class(key, definition)], config_subentry_id=item.subentry_id)
 
 
 class Proxy(Entity):
@@ -71,8 +74,16 @@ class Proxy(Entity):
             field: self._resolve_reference(ref, registry)
             for field, ref in self.definition.get("feedback", {}).items()
         }
+        self._adjustment_targets = {
+            field: self._resolve_reference(ref, registry)
+            for field, ref in self.definition.get("adjustment_sources", {}).items()
+        }
+        for field, binding in self.definition.get("adjustments", {}).items():
+            self._adjustment_targets.setdefault(field, binding["target"]["entity_id"])
         tracked = {
-            entity_id for entity_id in [self._source, *self._feedback, *self._field_sources.values()]
+            entity_id for entity_id in [
+                self._source, *self._feedback, *self._field_sources.values(), *self._adjustment_targets.values(),
+            ]
             if entity_id
         }
         if self.entity_id in tracked:
@@ -148,14 +159,34 @@ class Proxy(Entity):
     async def _execute(self, command):
         await self._run_sequence(self.definition[command])
 
+    def adjustment_state(self, field):
+        """Use the selected control target for feedback if it has its own entity."""
+        binding = self.definition.get("adjustments", {}).get(field)
+        if not binding:
+            return None
+        entity_id = self._adjustment_targets.get(field, binding["target"]["entity_id"])
+        return self.hass.states.get(entity_id) if entity_id else None
+
+    def adjustment_value(self, field):
+        state = self.adjustment_state(field)
+        return state.attributes.get(field) if state and state.state not in {STATE_UNAVAILABLE, STATE_UNKNOWN} else None
+
     async def _adjust(self, settings):
         bindings = self.definition.get("adjustments", {})
-        commands = []
+        commands = {}
         for field, value in settings.items():
             if field not in bindings:
                 raise HomeAssistantError(f"No bridge mapping for {field}")
-            commands.append({**bindings[field], "data": {field: value}})
-        await self._run_sequence(commands)
+            binding = bindings[field]
+            target = self._adjustment_targets.get(field, binding["target"]["entity_id"])
+            if not target:
+                raise HomeAssistantError("The adjustment target is no longer available")
+            action = binding["action"]
+            command = commands.setdefault((action, target), {
+                "action": action, "target": {"entity_id": target}, "data": {},
+            })
+            command["data"][field] = value
+        await self._run_sequence(list(commands.values()))
 
     async def _run_sequence(self, sequence):
         if not self.definition["enabled"] or not self.available:

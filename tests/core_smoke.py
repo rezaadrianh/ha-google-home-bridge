@@ -8,10 +8,11 @@ from types import SimpleNamespace
 from aiohttp import ClientSession
 import yaml
 from homeassistant import bootstrap, config_entries, core, loader
-from homeassistant.auth.const import GROUP_ID_ADMIN
+from homeassistant.auth.const import GROUP_ID_ADMIN, GROUP_ID_USER
 from homeassistant.components.cloud.const import DATA_CLOUD
 from homeassistant.components.homeassistant.exposed_entities import async_should_expose
-from homeassistant.helpers import entity_registry
+from homeassistant.components.light import DATA_COMPONENT as DATA_LIGHT, ColorMode, LightEntity
+from homeassistant.helpers import device_registry, entity_registry
 
 DOMAIN = "ha_google_home_bridge"
 ROOT = Path(__file__).resolve().parents[1]
@@ -56,6 +57,12 @@ async def wizard_smoke(hass, entry, entity_id):
             result = await call("status")
             [device] = result["result"]["devices"]
             assert device["entity_id"] == entity_id
+            next_id += 1
+            await ws.send_json({"id": next_id, "type": "get_panels"})
+            panels = (await ws.receive_json())["result"]
+            bridge_panel = panels["ha-google-home-bridge"]
+            assert bridge_panel["require_admin"] and bridge_panel["config_panel_domain"] == DOMAIN, bridge_panel
+            assert bridge_panel["title"] is None, bridge_panel
             result = await call(
                 "expose_entity", namespace="homeassistant",
                 assistants=["cloud.google_assistant"], entity_ids=[entity_id], should_expose=True,
@@ -76,6 +83,7 @@ async def wizard_smoke(hass, entry, entity_id):
             result = await call("bulk", operation="delete", devices=[duplicate["key"]])
             assert result["result"][duplicate["key"]] == "updated"
         await hass.async_block_till_done()
+        await non_admin_smoke(hass, session)
         flow = await hass.config_entries.options.async_init(entry.entry_id)
         response = await hass.config_entries.options.async_configure(flow["flow_id"], {
             "operation": "create", "name": "Smoke power proxy", "profile": "switch",
@@ -111,7 +119,132 @@ async def wizard_smoke(hass, entry, entity_id):
         await hass.async_block_till_done()
         query = await fulfill("QUERY", {"devices": [{"id": switch}]})
         assert query["devices"][switch]["on"] is False, query
+        scene_exposure_smoke(hass, source)
         await manual_apply_smoke(hass, session, token, source)
+        await native_light_smoke(hass, entry, session, token, fulfill)
+
+
+def scene_exposure_smoke(hass, source):
+    """Only offer an original scene when its targets can safely be reviewed."""
+    from custom_components.ha_google_home_bridge.native import capabilities
+
+    safe = core.State("scene.smoke_light", "2026-12-29T00:00:00Z", {"entity_id": [source]})
+    blocked = core.State("scene.smoke_protected", "2026-12-29T00:00:00Z", {"entity_id": ["lock.test_lock"]})
+    assert capabilities(hass, safe)["type"] == "SCENE"
+    assert capabilities(hass, blocked) is None
+
+
+async def non_admin_smoke(hass, session):
+    """The custom configuration and exposure endpoints are admin-only."""
+    user = await hass.auth.async_create_user("Bridge non-admin", group_ids=[GROUP_ID_USER])
+    refresh = await hass.auth.async_create_refresh_token(user, "http://localhost:18123")
+    token = hass.auth.async_create_access_token(refresh)
+    async with session.ws_connect("http://127.0.0.1:18123/api/websocket") as ws:
+        assert (await ws.receive_json())["type"] == "auth_required"
+        await ws.send_json({"type": "auth", "access_token": token})
+        assert (await ws.receive_json())["type"] == "auth_ok"
+        await ws.send_json({"id": 1, "type": "get_panels"})
+        assert "ha-google-home-bridge" not in (await ws.receive_json())["result"]
+        await ws.send_json({"id": 2, "type": DOMAIN + "/status"})
+        assert not (await ws.receive_json())["success"]
+    async with session.post(
+        "http://127.0.0.1:18123/api/ha_google_home_bridge/manual_exposure",
+        headers={"Authorization": "Bearer " + token}, json={"confirm": True},
+    ) as response:
+        assert response.status in {401, 403}, await response.text()
+
+
+class DeskLightFixture(LightEntity):
+    """A real HA light entity with controllable color and brightness."""
+
+    _attr_name = "Smoke Desk Lamp"
+    _attr_unique_id = "ghb-smoke-native-desk-lamp"
+    _attr_supported_color_modes = {ColorMode.RGB, ColorMode.COLOR_TEMP}
+    _attr_color_mode = ColorMode.RGB
+    _attr_is_on = False
+    _attr_brightness = 128
+    _attr_rgb_color = (255, 100, 20)
+
+    async def async_turn_on(self, **kwargs):
+        self._attr_is_on = True
+        if "brightness" in kwargs:
+            self._attr_brightness = kwargs["brightness"]
+        if "rgb_color" in kwargs:
+            self._attr_rgb_color = kwargs["rgb_color"]
+            self._attr_color_mode = ColorMode.RGB
+        if "color_temp_kelvin" in kwargs:
+            self._attr_color_temp_kelvin = kwargs["color_temp_kelvin"]
+            self._attr_color_mode = ColorMode.COLOR_TEMP
+        self.async_write_ha_state()
+
+    async def async_turn_off(self, **kwargs):
+        self._attr_is_on = False
+        self.async_write_ha_state()
+
+
+async def native_light_smoke(hass, entry, session, token, fulfill):
+    """Add an original light from the native Add service flow and exercise Google traits."""
+    fixture = DeskLightFixture()
+    await hass.data[DATA_LIGHT].async_add_entities([fixture])
+    await hass.async_block_till_done()
+    entity_id = fixture.entity_id
+    registry = entity_registry.async_get(hass)
+    original = registry.async_get(entity_id)
+    assert original is not None and original.platform != DOMAIN
+    manager = hass.config_entries.subentries
+    flow = await manager.async_init((entry.entry_id, "device"), context={"source": "user"})
+    assert flow["step_id"] == "user", flow
+    flow = await manager.async_configure(flow["flow_id"], {"entity": entity_id, "mode": "auto"})
+    assert flow["step_id"] == "native" and flow["description_placeholders"]["type"] == "Light", flow
+    assert "Brightness" in flow["description_placeholders"]["traits"], flow
+    flow = await manager.async_configure(flow["flow_id"], {"mode": "native"})
+    assert flow["type"] == "create_entry", flow
+    await hass.async_block_till_done()
+    [item] = [item for item in entry.subentries.values() if item.data.get("mode") == "native"]
+    assert item.data["source_registry_id"] == original.id and item.data["source"] == entity_id
+    assert registry.async_get(entity_id) == original
+
+    headers = {"Authorization": "Bearer " + token}
+    url = "http://127.0.0.1:18123/api/ha_google_home_bridge/manual_exposure"
+    async with session.post(url, headers=headers, json={"confirm": True, "devices": [item.unique_id]}) as response:
+        assert response.status == 200, await response.text()
+        result = await response.json()
+    if result["restart_needed"]:
+        manual = next(iter(hass.config_entries.async_entries("google_assistant")))
+        edit = yaml.safe_load(Path(hass.config.path("configuration.yaml")).read_text(encoding="utf-8"))
+        # Older Core builds require the wizard's documented Restart step.
+        manually_loaded = manual.runtime_data
+        manually_loaded.entity_config[entity_id] = edit["google_assistant"]["entity_config"][entity_id]
+    sync = await fulfill("SYNC")
+    [device] = [device for device in sync["devices"] if device["id"] == entity_id]
+    assert device["type"] == "action.devices.types.LIGHT", device
+    assert {"Brightness", "ColorSetting", "OnOff"} <= {trait.rsplit(".", 1)[-1] for trait in device["traits"]}, device
+
+    async def execute(command, params):
+        result = await fulfill("EXECUTE", {"commands": [{
+            "devices": [{"id": entity_id}],
+            "execution": [{"command": "action.devices.commands." + command, "params": params}],
+        }]})
+        assert result["commands"][0]["status"] == "SUCCESS", result
+        await hass.async_block_till_done()
+
+    await execute("BrightnessAbsolute", {"brightness": 50})
+    assert fixture.is_on and abs(fixture.brightness - 128) <= 1
+    await execute("ColorAbsolute", {"color": {"spectrumRGB": 0x33AAFF}})
+    assert fixture.rgb_color == (51, 170, 255)
+    await execute("ColorAbsolute", {"color": {"temperature": 3000}})
+    assert fixture.color_temp_kelvin == 3000
+    await hass.services.async_call("light", "turn_on", {"entity_id": entity_id, "brightness_pct": 35}, blocking=True)
+    query = await fulfill("QUERY", {"devices": [{"id": entity_id}]})
+    assert query["devices"][entity_id]["brightness"] == 35, query
+    async with session.post(url, headers=headers, json={
+        "confirm": True, "devices": [item.unique_id], "expose": False,
+    }) as response:
+        assert response.status == 200, await response.text()
+    hass.config_entries.async_remove_subentry(entry, item.subentry_id)
+    await hass.async_block_till_done()
+    assert registry.async_get(entity_id) == original
+    assert hass.states.get(entity_id).state == "on"
 
 
 async def manual_apply_smoke(hass, session, token, source):
@@ -229,7 +362,8 @@ async def onboarding_smoke(hass, session, token, entity_id, fulfill):
             assert draft["next_step"] == "device"
             await assert_blocked("control", "invalid_progress")
             await assert_blocked("device", "prerequisite")
-            assert (await save("select", key=key))["success"]
+            result = await save("select", key=key)
+            assert result["success"], (result, (await call("status"))["result"])
             await advance("device")
             await assert_blocked("test", "prerequisite")
             await test_switch()
@@ -260,7 +394,8 @@ async def onboarding_smoke(hass, session, token, entity_id, fulfill):
             del hass.data[DATA_CLOUD]
 
         assert (await save("start", provider="manual"))["success"]
-        assert (await save("select", key=key))["success"]
+        result = await save("select", key=key)
+        assert result["success"], (result, (await call("status"))["result"])
         await advance("device")
         await test_switch()
         await advance("test")
@@ -323,7 +458,8 @@ async def smoke(config_dir):
         await advanced_smoke(hass, entry)
         await tuya_options_smoke(hass, entry)
         await fresh_manual_yaml_smoke(hass, config_dir)
-        print("Core wizard, bulk, manual exposure, new-project configuration, and Tuya tests passed.")
+        await migration_smoke(hass, entry)
+        print("Core migration, native dimmer, wizard, bulk, manual exposure, new-project configuration, and Tuya tests passed.")
     finally:
         await hass.async_stop()
 
@@ -436,12 +572,47 @@ async def tuya_options_smoke(hass, entry):
             assert created["success"], created
     await hass.async_block_till_done()
     key = created["result"]["key"]
-    definition = entry.options["devices"][key]
+    from custom_components.ha_google_home_bridge.devices import definitions
+
+    definition = definitions(entry)[key]
     assert definition["on"] == [{"action": "light.turn_on", "target": {"entity_id": desk.entity_id}}]
     assert definition["off"] == [{"action": "light.turn_off", "target": {"entity_id": desk.entity_id}}]
     entity_id = registry.async_get_entity_id("switch", DOMAIN, key)
     assert hass.states.get(entity_id).state == "off"
     assert not async_should_expose(hass, "cloud.google_assistant", entity_id)
+
+
+async def migration_smoke(hass, entry):
+    """Migrate a version-one registry device to a subentry in place."""
+    from custom_components.ha_google_home_bridge import async_migrate_entry
+
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    dev_reg, ent_reg = device_registry.async_get(hass), entity_registry.async_get(hass)
+    key = "legacy_smoke_key"
+    device = dev_reg.async_get_or_create(config_entry_id=entry.entry_id, identifiers={(DOMAIN, key)}, name="Legacy desk")
+    entity = ent_reg.async_get_or_create(
+        "switch", DOMAIN, key, config_entry=entry, device_id=device.id, suggested_object_id="legacy_desk",
+    )
+    ent_reg.async_update_entity(entity.entity_id, name="Desk bridge renamed by user")
+    assert ent_reg.async_get(entity.entity_id) is not None
+    definition = {"name": "Legacy desk", "profile": "switch", "source": None, "optimistic": True, "enabled": False, "on": [], "off": []}
+    hass.config_entries.async_update_entry(entry, version=1, options={"devices": {key: definition}})
+    assert ent_reg.async_get(entity.entity_id) is not None
+    loaded = await hass.config_entries.async_setup(entry.entry_id)
+    assert loaded, (entry.state, entry.reason, entry.version)
+    item = next(item for item in entry.subentries.values() if item.unique_id == key)
+    migrated = ent_reg.async_get(entity.entity_id)
+    assert entry.version == 2 and "devices" not in entry.options
+    assert migrated is not None, (
+        entity.entity_id, ent_reg.async_get_entity_id("switch", DOMAIN, key),
+        [item.entity_id for item in entity_registry.async_entries_for_config_entry(ent_reg, entry.entry_id)],
+    )
+    assert migrated.id == entity.id and migrated.device_id == device.id
+    assert migrated.name == "Desk bridge renamed by user" and migrated.config_subentry_id == item.subentry_id
+    assert dev_reg.async_get(device.id).config_subentry_id == item.subentry_id
+    assert await async_migrate_entry(hass, entry)
+    await hass.async_block_till_done()
+    assert ent_reg.async_get(entity.entity_id).id == entity.id
 
 
 if __name__ == "__main__":

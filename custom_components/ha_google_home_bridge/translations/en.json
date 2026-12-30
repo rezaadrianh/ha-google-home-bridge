@@ -3,11 +3,12 @@
     "step": {
       "user": {
         "title": "Set up HA Google Home Bridge",
-        "description": "Create the bridge and add devices from its integration options."
+        "description": "Create the bridge. From its integration page, choose Add service to add your first device."
       }
     },
     "abort": {
-      "single_instance_allowed": "The bridge is already installed."
+      "single_instance_allowed": "The bridge is already installed.",
+      "already_configured": "The bridge is already installed."
     }
   },
   "options": {
@@ -18,7 +19,7 @@
           "operation": "Operation",
           "device": "Existing device ID",
           "name": "Name",
-          "profile": "Representation",
+          "profile": "Google Home representation",
           "source": "State source",
           "on": "On or activate actions",
           "off": "Off actions",
@@ -30,7 +31,8 @@
           "speed_target": "Fan that receives speed",
           "command_targets": "Advanced command targets (JSON)",
           "feedback": "Advanced feedback sources (JSON)",
-          "optimistic": "Switch/outlet only: show last completed command for 30 seconds without feedback"
+          "optimistic": "Show last command for 30 seconds (switch and outlet only)",
+          "temperature_target": "Light that receives color temperature"
         }
       }
     },
@@ -38,6 +40,117 @@
       "invalid": "Check the device ID, source and required action mappings.",
       "unsafe": "The sequence contains an action or target that cannot be exposed safely.",
       "invalid_mapping": "Check the JSON fields, entity IDs and supported profile targets."
+    }
+  },
+  "config_subentries": {
+    "device": {
+      "entry_type": "Google Home device",
+      "initiate_flow": {
+        "user": "Add service",
+        "reconfigure": "Edit device"
+      },
+      "step": {
+        "user": {
+          "title": "Choose a Home Assistant source",
+          "description": "Choose an entity or a device. The recommended mode uses the original entity when Google Home supports it.",
+          "data": {
+            "entity": "Entity, automation, script, or helper",
+            "device": "Device",
+            "mode": "Setup mode"
+          }
+        },
+        "device": {
+          "title": "Choose a function",
+          "description": "Each entity represents a separate function of this device.",
+          "data": {
+            "entity": "Function to connect",
+            "mode": "Setup mode"
+          }
+        },
+        "native": {
+          "title": "Review the Google Home type",
+          "description": "**{entity}** · {type}\n\nControls and state: {traits}\n\nChoose the original entity for the supported capabilities, or choose virtual to define custom behavior.",
+          "data": {
+            "mode": "Representation"
+          }
+        },
+        "virtual": {
+          "title": "Map a virtual device",
+          "description": "Choose a representation, define its actions, and select a source for its state. Enable commands when the mappings are ready to test.",
+          "data": {
+            "name": "Name",
+            "profile": "Google Home representation",
+            "source": "State source",
+            "on": "On or activate actions",
+            "off": "Off actions",
+            "enabled": "Enable commands from Home Assistant and linked assistants",
+            "state_sources": "Power feedback entities",
+            "aggregation": "Power feedback rule",
+            "brightness_target": "Light that receives brightness",
+            "color_target": "Light that receives RGB",
+            "speed_target": "Fan that receives speed",
+            "command_targets": "Advanced command targets (JSON)",
+            "feedback": "Advanced feedback sources (JSON)",
+            "optimistic": "Show last command for 30 seconds (switch and outlet only)",
+            "temperature_target": "Light that receives color temperature"
+          }
+        },
+        "reconfigure": {
+          "title": "Edit Bridge label",
+          "description": "This label is for the Bridge. The entity {entity} stays with its original integration.",
+          "data": {
+            "name": "Name in the Bridge"
+          }
+        }
+      },
+      "error": {
+        "invalid": "Check the device ID, source and required action mappings.",
+        "unsafe": "The sequence contains an action or target that cannot be exposed safely.",
+        "invalid_mapping": "Check the JSON fields, entity IDs and supported profile targets.",
+        "choose_source": "Choose a device or an entity. For an action sequence without a source, choose Create a virtual device.",
+        "unsupported_native": "Google Home has no compatible representation for this entity. Choose a virtual mapping if available."
+      },
+      "abort": {
+        "no_entities": "This device has no enabled entities available to add.",
+        "invalid_source": "Select an enabled entity from another Home Assistant integration.",
+        "duplicate": "This original entity is already listed in the bridge."
+      },
+      "create_entry": {
+        "continue_setup": "Device added. If it needs exposure, open the [Bridge configuration]({panel}) from the integration page to test and connect it."
+      }
+    }
+  },
+  "selector": {
+    "mode": {
+      "options": {
+        "auto": "Recommend from this source",
+        "native": "Use original entity",
+        "custom": "Create a virtual device"
+      }
+    },
+    "profile": {
+      "options": {
+        "switch": "Switch",
+        "outlet": "Outlet",
+        "momentary": "Momentary switch",
+        "light": "Light",
+        "fan": "Fan",
+        "scene": "Scene",
+        "sensor": "Sensor",
+        "binary_sensor": "Binary sensor",
+        "climate": "Thermostat",
+        "cover": "Cover",
+        "humidifier": "Humidifier",
+        "media_player": "Media player",
+        "select": "Selector",
+        "vacuum": "Vacuum"
+      }
+    }
+  },
+  "issues": {
+    "migration_failed": {
+      "title": "Google Home Bridge upgrade needs attention",
+      "description": "The migration could not attach a device to its new entry. The original device definitions are retained. Restore the pre-upgrade Home Assistant backup or resolve the conflicting registry entry and reload this integration."
     }
   }
 }

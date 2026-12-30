@@ -16,11 +16,13 @@ from homeassistant.helpers.storage import Store
 
 from . import DOMAIN
 from .actions import validate_hass_sequence
+from .devices import add_device, exported_entity, source_entry, subentries
 from .manual_config import ManualConfigError, apply as apply_manual, prepare as prepare_manual
+from .native import capabilities, provider_config
 from .policy import supports_target
 from .onboarding import (
-    CONFIRM_STEPS, STEPS, TEST_COMMANDS, blocker, current_entry,
-    load_draft, provider_status, test_signature, test_switch,
+    CONFIRM_STEPS, TEST_COMMANDS, blocker, current_entry,
+    load_draft, provider_status, steps_for, test_signature, test_target,
 )
 
 URL = "/ha_google_home_bridge_assets/panel.js"
@@ -40,6 +42,7 @@ async def async_register(hass):
     websocket_api.async_register_command(hass, test_device)
     websocket_api.async_register_command(hass, create_test_switch)
     websocket_api.async_register_command(hass, request_sync)
+    websocket_api.async_register_command(hass, save_manual_progress)
     hass.http.register_view(ManualExposureView())
     await hass.http.async_register_static_paths([
         StaticPathConfig(URL, str(Path(__file__).with_name("panel.js")), False),
@@ -49,8 +52,7 @@ async def async_register(hass):
 async def async_show(hass):
     await panel_custom.async_register_panel(
         hass, webcomponent_name="ha-google-home-bridge", frontend_url_path=PANEL,
-        sidebar_title="Google Home Bridge", sidebar_icon="mdi:google-home",
-        module_url=URL, require_admin=True,
+        module_url=URL + "?v=5", require_admin=True, config_panel_domain=DOMAIN,
     )
 
 
@@ -67,18 +69,35 @@ async def status(hass, connection, msg):
         connection.send_error(msg["id"], "not_loaded", "Set up the integration first.")
         return
     registry = er.async_get(hass)
-    projections = {
-        entity.unique_id: entity.entity_id
-        for entity in er.async_entries_for_config_entry(registry, entry.entry_id)
-    }
-    devices = [
-        {"key": key, "name": device["name"], "profile": device["profile"], "enabled": device["enabled"],
-         "entity_id": projections.get(key)}
-        for key, device in entry.options.get("devices", {}).items()
-    ]
     async with hass.data[LOCK]:
         draft = load_draft(await hass.data[DOMAIN].async_load())
-        progress = await _progress(hass, entry, draft)
+        config = await _provider_config(hass, draft["provider"])
+        progress = await _progress(hass, entry, draft, config)
+        manual = config if draft["provider"] == "manual" else await _provider_config(hass, "manual")
+        pending = draft.get("pending_exposure", {})
+        restart_needed = bool(pending) and (
+            not manual or any(manual.should_expose(entity_id) != expose for entity_id, expose in pending.items())
+        )
+        if pending and not restart_needed:
+            draft.pop("pending_exposure")
+            await hass.data[DOMAIN].async_save(draft)
+    devices = []
+    for key, item in subentries(entry).items():
+        definition = item.data
+        registered = exported_entity(hass, entry, key, definition)
+        entity_id = registered.entity_id if registered else None
+        state = hass.states.get(entity_id) if entity_id else None
+        target = test_target(hass, entry, key, config)
+        source = source_entry(hass, definition)
+        devices.append({
+            "key": key, "name": item.title, "profile": definition["profile"],
+            "mode": definition.get("mode", "proxy"), "enabled": definition["enabled"],
+            "entity_id": entity_id, "test": target[1] if target else None,
+            "state": state.state if state else None,
+            "source": source.entity_id if source else None,
+            "exposed": bool(config and config.enabled and entity_id and config.should_expose(entity_id)),
+            "capabilities": capabilities(hass, state, config),
+        })
     connection.send_result(msg["id"], {
         "entry_id": entry.entry_id, "devices": devices,
         "test_sources": [
@@ -88,38 +107,78 @@ async def status(hass, connection, msg):
         ],
         "areas": [{"id": area.id, "name": area.name} for area in ar.async_get(hass).async_list_areas()],
         "manual_available": "google_assistant" in hass.config.components,
+        "manual_linked": bool((await provider_status(hass, "manual")).get("linked")),
         "manual_sync_available": hass.services.has_service("google_assistant", "request_sync"),
         "link_available": "cloud" in hass.config.components,
+        "link_linked": bool((await provider_status(hass, "link")).get("linked")),
+        "restart_needed": restart_needed,
         "draft": progress,
     })
 
 
-async def _progress(hass, entry, draft):
+async def _provider_config(hass, provider):
+    try:
+        return await provider_config(hass, provider)
+    except HomeAssistantError:
+        return None
+
+
+async def _progress(hass, entry, draft, config=None):
     """Only show checkpoints that still match the target and native state."""
     key = draft.get("key")
-    selected = test_switch(hass, entry, key)
-    provider = await provider_status(hass, draft["provider"], selected.entity_id if selected else None)
+    config = config if config is not None else await _provider_config(hass, draft["provider"])
+    selected = test_target(hass, entry, key, config)
+    entity_id = selected[0].entity_id if selected else None
+    provider = await provider_status(hass, draft["provider"], entity_id, config=config)
     tested = []
-    if selected and draft.get("signature") == test_signature(entry, key, selected.entity_id):
+    manual_test = False
+    if selected and draft.get("signature") == test_signature(entry, key, entity_id):
         tested = draft.get("tested", [])
-    steps = STEPS.get(draft["route"], ())
+        manual_test = draft.get("manual_test", False)
+    kind = selected[1] if selected else None
+    steps = steps_for(draft["route"], kind)
     completed = []
     for step, saved in zip(steps, draft["completed"]):
-        if step != saved or blocker(step, selected, tested, provider):
+        missing = blocker(step, selected, tested, provider, manual_test)
+        if step != saved or missing:
             break
         completed.append(step)
     next_step = steps[len(completed)] if len(completed) < len(steps) else None
     return {
         "provider": draft["provider"], "route": draft["route"], "key": key,
         "steps": steps, "completed": completed, "next_step": next_step,
-        "tested": tested, "blocker": blocker(next_step, selected, tested, provider),
-        "link_editable": bool(provider.get("editable")),
+        "tested": tested, "blocker": blocker(next_step, selected, tested, provider, manual_test),
+        "test": kind, "manual_test": manual_test, "manual_setup": draft.get("manual_setup", {}),
+        "link_editable": draft["provider"] == "link" and bool(provider.get("editable")),
         "linked": bool(provider.get("linked")),
         "selected_exposed": bool(provider.get("exposed")),
     }
 
 
-def _apply_manual_configuration(config_dir, entity_id, project, key):
+@websocket_api.websocket_command({
+    vol.Required("type"): DOMAIN + "/save_manual_progress",
+    vol.Required("stage"): vol.All(int, vol.Range(min=0, max=9)),
+    vol.Optional("project"): vol.All(str, vol.Match(r"[a-z][a-z0-9-]{4,28}[a-z0-9]\Z")),
+    vol.Optional("origin"): vol.All(str, vol.Length(max=255), vol.Match(r"https://[a-zA-Z0-9.\-]+(?::[0-9]{1,5})?\Z")),
+})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def save_manual_progress(hass, connection, msg):
+    """Persist only the public origin, project ID, and current instruction step."""
+    async with hass.data[LOCK]:
+        draft = load_draft(await hass.data[DOMAIN].async_load())
+        if draft["route"] not in {"manual", "manual_existing"}:
+            connection.send_error(msg["id"], "invalid_progress", "Select the Google project connection first.")
+            return
+        draft["manual_setup"] = {
+            **draft.get("manual_setup", {}),
+            **{field: msg[field] for field in ("stage", "project", "origin") if field in msg},
+        }
+        await hass.data[DOMAIN].async_save(draft)
+    connection.send_result(msg["id"])
+
+
+def _apply_manual_configuration(config_dir, entity_id, project, key, expose=True):
     """Use the native YAML loader and validate the exact Google configuration."""
     from homeassistant.components.google_assistant import CONFIG_SCHEMA
     from homeassistant.util.yaml import Secrets, load_yaml_dict
@@ -129,7 +188,7 @@ def _apply_manual_configuration(config_dir, entity_id, project, key):
     def loader(path):
         return load_yaml_dict(path, secrets)
 
-    edit = prepare_manual(config_dir, loader, entity_id, project=project, key=key)
+    edit = prepare_manual(config_dir, loader, entity_id, project=project, key=key, expose=expose)
     backup = apply_manual(config_dir, edit, loader, CONFIG_SCHEMA)
     return {"backup": backup, "created": bool(edit.credential)}
 
@@ -154,7 +213,8 @@ class ManualExposureView(HomeAssistantView):
             return self.json_message("The request or JSON key is invalid.", 400)
         if (
             not isinstance(payload, dict) or payload.get("confirm") is not True
-            or payload.keys() - {"confirm", "project", "key"}
+            or payload.keys() - {"confirm", "project", "key", "devices", "expose", "target"}
+            or type(payload.get("expose", True)) is not bool
         ):
             return self.json_message("Review and confirm the configuration change first.", 400)
         if payload.get("key") is not None and not request.secure:
@@ -165,16 +225,38 @@ class ManualExposureView(HomeAssistantView):
             draft = load_draft(await hass.data[DOMAIN].async_load())
             if not entry or draft["provider"] != "manual":
                 return self.json_message("Select the manual Google Home route first.", 400)
-            progress = await _progress(hass, entry, draft)
-            switch = test_switch(hass, entry, draft.get("key"))
-            if progress["next_step"] != "exposure" or switch is None:
-                return self.json_message("Finish ON and OFF testing for the selected switch first.", 400)
-            if progress["selected_exposed"]:
-                return self.json({"exposed": True, "restart_needed": False})
+            expose = payload.get("expose", True)
+            keys = payload.get("devices")
+            if keys is not None:
+                config = await _provider_config(hass, "manual")
+                if not config or not config.enabled or payload.get("key") is not None:
+                    return self.json_message("Finish Google Home setup before changing a device selection.", 400)
+                if not isinstance(keys, list) or not 1 <= len(keys) <= 100 or any(not isinstance(key, str) for key in keys):
+                    return self.json_message("Select between 1 and 100 bridge devices.", 400)
+                items = subentries(entry)
+                entity_ids = []
+                for key in dict.fromkeys(keys):
+                    if key not in items:
+                        return self.json_message("A selected device has been removed. Refresh and try again.", 400)
+                    registered = exported_entity(hass, entry, key, items[key].data)
+                    if not registered or (expose and not test_target(hass, entry, key, config)):
+                        return self.json_message("A selected device is unavailable or incompatible.", 400)
+                    if config.should_expose(registered.entity_id) != expose:
+                        entity_ids.append(registered.entity_id)
+            else:
+                progress = await _progress(hass, entry, draft)
+                target = test_target(hass, entry, draft.get("key"))
+                if progress["next_step"] != "exposure" or target is None or not expose:
+                    return self.json_message("Finish the Home Assistant test for this device first.", 400)
+                if payload.get("target", target[0].entity_id) != target[0].entity_id:
+                    return self.json_message("The selected device changed. Refresh and try again.", 409)
+                entity_ids = [] if progress["selected_exposed"] else [target[0].entity_id]
+            if not entity_ids:
+                return self.json({"exposed": expose, "restart_needed": False})
             try:
                 result = await hass.async_add_executor_job(
                     _apply_manual_configuration, Path(hass.config.config_dir).resolve(),
-                    switch.entity_id, payload.get("project"), payload.get("key"),
+                    entity_ids, payload.get("project"), payload.get("key"), expose,
                 )
             except ManualConfigError as err:
                 return self.json_message(str(err), 400)
@@ -189,9 +271,15 @@ class ManualExposureView(HomeAssistantView):
                     )
                 except HomeAssistantError:
                     pass
-            native = await provider_status(hass, "manual", switch.entity_id)
+            config = await _provider_config(hass, "manual")
+            applied = bool(config and all(config.should_expose(entity_id) == expose for entity_id in entity_ids))
+            if not applied:
+                draft["pending_exposure"] = {
+                    **draft.get("pending_exposure", {}), **dict.fromkeys(entity_ids, expose),
+                }
+                await hass.data[DOMAIN].async_save(draft)
             return self.json({
-                "exposed": bool(native.get("exposed")), "restart_needed": not native.get("exposed"),
+                "exposed": expose if applied else None, "restart_needed": not applied, "changed": entity_ids,
                 "backup": result["backup"],
             })
 
@@ -220,18 +308,29 @@ async def save(hass, connection, msg):
                 connection.send_error(msg["id"], "invalid_progress", "Select a connection method first.")
                 return
             native = await provider_status(hass, provider)
-            route = "manual" if provider == "manual" else "link_existing" if native.get("linked") else "link_new"
-            draft = {"provider": provider, "route": route, "completed": []}
+            route = ("manual_existing" if native.get("linked") else "manual") if provider == "manual" else (
+                "link_existing" if native.get("linked") else "link_new"
+            )
+            if msg.get("key") and not test_target(hass, entry, msg["key"]):
+                connection.send_error(msg["id"], "unavailable", "Select a compatible, available device.")
+                return
+            draft = {
+                "provider": provider, "route": route, "completed": [], "key": msg.get("key"),
+                "history": _archive(draft), "manual_setup": draft.get("manual_setup", {}),
+                "pending_exposure": draft.get("pending_exposure", {}),
+            }
+            _resume(draft, msg.get("key"))
         elif not draft["route"]:
             connection.send_error(msg["id"], "invalid_progress", "Select a connection method first.")
             return
         elif action == "select":
             key = msg.get("key")
-            if not test_switch(hass, entry, key):
-                connection.send_error(msg["id"], "unavailable", "Select an enabled, available switch with real feedback.")
+            if not test_target(hass, entry, key):
+                connection.send_error(msg["id"], "unavailable", "Select a compatible, available device.")
                 return
             if draft.get("key") != key:
-                draft.update(key=key, completed=[], tested=[], signature=None)
+                draft["history"] = _archive(draft)
+                _resume(draft, key)
         else:
             progress = await _progress(hass, entry, draft)
             completed = progress["completed"]
@@ -246,15 +345,41 @@ async def save(hass, connection, msg):
                 if not step or msg.get("step") != step:
                     connection.send_error(msg["id"], "invalid_progress", "Refresh and complete the current step.")
                     return
-                if progress["blocker"]:
+                local_confirmation = step == "test" and progress["test"] in {"command", "state", "trigger"}
+                if progress["blocker"] and not (local_confirmation and msg["confirmed"]):
                     connection.send_error(msg["id"], "prerequisite", progress["blocker"])
                     return
-                if step in CONFIRM_STEPS and not msg["confirmed"]:
+                if (step in CONFIRM_STEPS or local_confirmation) and not msg["confirmed"]:
                     connection.send_error(msg["id"], "confirmation_required", "Confirm the result you observed in Google Home.")
                     return
+                if local_confirmation:
+                    target = test_target(hass, entry, draft.get("key"))
+                    if not target:
+                        connection.send_error(msg["id"], "unavailable", "The device is no longer available.")
+                        return
+                    draft.update(
+                        signature=test_signature(entry, draft["key"], target[0].entity_id), manual_test=True,
+                    )
                 draft["completed"] = [*completed, step]
         await hass.data[DOMAIN].async_save(draft)
     connection.send_result(msg["id"])
+
+
+def _archive(draft):
+    """Keep the latest completed checks for other devices on this connection."""
+    history = dict(draft.get("history", {}))
+    if draft.get("key") and draft.get("route"):
+        history[draft["provider"] + ":" + draft["key"]] = {
+            field: draft.get(field) for field in ("completed", "tested", "signature", "manual_test", "route")
+        }
+    return history
+
+
+def _resume(draft, key):
+    saved = draft.get("history", {}).get(draft["provider"] + ":" + key) if key else None
+    draft.update(key=key, completed=[], tested=[], signature=None, manual_test=False)
+    if saved:
+        draft.update(saved)
 
 
 @websocket_api.websocket_command({
@@ -271,16 +396,20 @@ async def bulk(hass, connection, msg):
     if entry is None:
         connection.send_error(msg["id"], "not_loaded", "Set up the integration first.")
         return
-    devices = dict(entry.options.get("devices", {}))
+    devices = subentries(entry)
     result = {}
     operation = msg["operation"]
     if operation == "area" and not ar.async_get(hass).async_get_area(msg.get("area_id")):
         connection.send_error(msg["id"], "invalid_area", "Select an existing area.")
         return
     for key in dict.fromkeys(msg["devices"]):
-        device = devices.get(key)
-        if device is None:
+        item = devices.get(key)
+        if item is None:
             result[key] = "missing"
+            continue
+        device = item.data
+        if device.get("mode") == "native" and operation != "delete":
+            result[key] = "native_entity"
             continue
         if operation == "enable" and not validate_hass_sequence(
             hass, device["on"] + device["off"] + list(device.get("adjustments", {}).values()),
@@ -288,9 +417,9 @@ async def bulk(hass, connection, msg):
             result[key] = "needs_review"
             continue
         if operation == "delete":
-            del devices[key]
+            hass.config_entries.async_remove_subentry(entry, item.subentry_id)
         elif operation == "duplicate":
-            devices[uuid4().hex] = {**device, "name": device["name"] + " copy", "enabled": False}
+            add_device(hass, entry, uuid4().hex, {**device, "name": item.title + " copy", "enabled": False})
         elif operation == "area":
             device_registry = dr.async_get(hass)
             registered = device_registry.async_get_device(identifiers={(DOMAIN, key)})
@@ -299,9 +428,8 @@ async def bulk(hass, connection, msg):
                 continue
             device_registry.async_update_device(registered.id, area_id=msg["area_id"])
         else:
-            devices[key] = {**device, "enabled": operation == "enable"}
+            hass.config_entries.async_update_subentry(entry, item, data={**device, "enabled": operation == "enable"})
         result[key] = "updated"
-    hass.config_entries.async_update_entry(entry, options={**entry.options, "devices": devices})
     connection.send_result(msg["id"], result)
 
 
@@ -335,14 +463,12 @@ async def create_test_switch(hass, connection, msg):
     def action(command):
         return {"action": f"{state.domain}.{command}", "target": {"entity_id": state.entity_id}}
 
-    devices = dict(entry.options.get("devices", {}))
     key = uuid4().hex
-    devices[key] = {
+    add_device(hass, entry, key, {
         "name": msg["name"], "profile": "switch", "source": state.entity_id,
         "source_registry_id": registry_entry.id, "enabled": True,
         "on": [action("turn_on")], "off": [action("turn_off")],
-    }
-    hass.config_entries.async_update_entry(entry, options={**entry.options, "devices": devices})
+    })
     connection.send_result(msg["id"], {"key": key})
 
 
@@ -357,10 +483,11 @@ async def test_device(hass, connection, msg):
     """Exercise an enabled bridge switch using the normal HA service path."""
     entry = current_entry(hass)
     key = msg["key"]
-    before = test_switch(hass, entry, key)
-    if before is None:
-        connection.send_error(msg["id"], "unavailable", "Select an enabled, available switch with real feedback.")
+    target = test_target(hass, entry, key)
+    if target is None or target[1] != "power":
+        connection.send_error(msg["id"], "unavailable", "Select a device with ON and OFF feedback.")
         return
+    before = target[0]
     entity_id = before.entity_id
     expected = TEST_COMMANDS[msg["command"]]
     signature = test_signature(entry, key, entity_id)
@@ -375,7 +502,7 @@ async def test_device(hass, connection, msg):
     unsubscribe = async_track_state_change_event(hass, [entity_id], state_changed)
     try:
         await hass.services.async_call(
-            "switch", msg["command"], {"entity_id": entity_id},
+            before.domain, msg["command"], {"entity_id": entity_id},
             blocking=True, context=Context(user_id=connection.user.id),
         )
         if before.state != expected:
@@ -389,7 +516,8 @@ async def test_device(hass, connection, msg):
     finally:
         unsubscribe()
         observed.cancel()
-    after = test_switch(hass, entry, key)
+    current = test_target(hass, entry, key)
+    after = current[0] if current else None
     verified = bool(
         before.state != expected and after and after.entity_id == entity_id
         and after.state == expected and test_signature(entry, key, entity_id) == signature

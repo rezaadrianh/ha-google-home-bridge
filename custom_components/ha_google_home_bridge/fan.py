@@ -16,7 +16,7 @@ class BridgeEntity(Proxy, FanEntity):
 
     @property
     def percentage(self):
-        return self.source_state.attributes.get("percentage") if self.source_state else None
+        return self.adjustment_value("percentage")
 
     async def async_set_percentage(self, percentage):
         if percentage == 0:

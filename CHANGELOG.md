@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.0.0-rc.5
+
+- Open the Bridge from **Integrations** and use **Add service** to add a native entity or virtual device.
+- Prefer original entities when their Google Home type and traits are supported.
+  Add brightness, RGB, and Kelvin support for compatible virtual lamps, alongside native light support.
+- Migrate existing proxy devices to native subentries while preserving their registry identifiers.
+- Guide first-time Google Developer setup one task at a time, with resumable progress and copy buttons.
+- Add searchable device cards, contextual bulk actions, and manual bulk exposure changes.
+- Rewrite the HACS setup guide and add native light, wizard, exposure, and migration regression tests.
+
 ## 1.0.0-rc.4
 
 - Guide first-time manual Google Home setup through project selection, Cloud-to-cloud,
