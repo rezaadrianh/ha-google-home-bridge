@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.0-rc.3
+
+- Support entity-targeted Tuya lights in light action mappings.
+- Preserve all options form inputs when a submission fails validation.
+- Create a test switch directly in the sidebar without filling the advanced form.
+
 ## 1.0.0-rc.2
 
 - Expose the first test proxy before linking a new Home Assistant Link account.

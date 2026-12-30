@@ -78,3 +78,29 @@ test("each Google confirmation is an explicit user action", async () => {
   await button.listeners.click();
   assert.deepEqual(submitted, {action: "advance", step: "discovery", confirmed: true});
 });
+
+test("the sidebar creates a test switch and retains its inputs on a rejected request", async () => {
+  const panel = new Panel();
+  panel.data = {test_sources: [{entity_id: "light.desklamp", name: "Desklamp"}]};
+  const root = new Element("section");
+  panel.quickSwitch(root);
+  const view = elements(root);
+  const select = view.find((item) => item.tag === "select");
+  const name = view.find((item) => item.tag === "input");
+  const create = view.find((item) => item.tag === "button");
+  select.value = "light.desklamp";
+  select.listeners.change();
+  let payload;
+  panel.connection = {callWS: (message) => {
+    payload = {...message};
+    throw new Error("Test rejection");
+  }};
+  await create.listeners.click();
+  assert.equal(select.value, "light.desklamp");
+  assert.equal(name.value, "Desklamp Bridge");
+  assert.deepEqual(payload, {
+    type: "ha_google_home_bridge/create_test_switch",
+    source: "light.desklamp", name: "Desklamp Bridge",
+  });
+  assert.ok(elements(root).some((item) => item.textContent === "Test rejection"));
+});

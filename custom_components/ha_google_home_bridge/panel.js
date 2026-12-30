@@ -127,6 +127,31 @@ class BridgePanel extends HTMLElement {
     this.element("p", message, this.querySelector("main")).setAttribute("role", "status");
   }
 
+  quickSwitch(parent) {
+    const form = this.element("div", "", parent);
+    this.element("h3", "Create a test switch", form);
+    const source = this.element("select", "", form);
+    source.setAttribute("aria-label", "Switch source");
+    this.element("option", "Select a light, switch or Toggle helper", source).value = "";
+    for (const device of this.data.test_sources || []) {
+      this.element("option", device.name + " · " + device.entity_id, source).value = device.entity_id;
+    }
+    const name = this.element("input", "", form);
+    name.placeholder = "New switch name";
+    name.setAttribute("aria-label", "New switch name");
+    source.addEventListener("change", () => {
+      const device = (this.data.test_sources || []).find((item) => item.entity_id === source.value);
+      if (device) name.value = device.name + " Bridge";
+    });
+    this.button("Create test switch", async () => {
+      if (!source.value || !name.value.trim()) throw new Error("Select a source and enter a name.");
+      await this.connection.callWS({type: domain + "/create_test_switch", source: source.value, name: name.value.trim()});
+      await this.refresh();
+      const message = "Test switch created with ON and OFF actions. Select it in the wizard. Refresh devices if it is still registering.";
+      this.element("p", message, this.querySelector("main")).setAttribute("role", "status");
+    }, form);
+  }
+
   render() {
     const {draft, devices} = this.data;
     const {provider, completed, next_step: step, steps, route} = draft;
@@ -144,7 +169,7 @@ class BridgePanel extends HTMLElement {
     } else if (step) {
       this.element("h2", (completed.length + 1) + " of " + steps.length + " · " + stepTitles[step], main);
       const instructions = {
-        device: "Create a harmless switch or outlet with a real state source in the integration options. Enable it, refresh, and select it below.",
+        device: "Choose an enabled test switch, or create one from an existing light, switch or Toggle helper below.",
         test: "Observe both state transitions. If the switch is OFF, start with Test ON. These tests run the saved actions.",
         exposure: provider === "link"
           ? "Sign in to Home Assistant Link and enable Google Home in Settings → Voice assistants. Expose the selected proxy below or from the Expose tab. If Link uses a YAML filter, update that filter instead."
@@ -209,7 +234,8 @@ class BridgePanel extends HTMLElement {
       this.button("Review final check", () => this.save("back"), main);
     }
     this.element("h2", "Virtual devices", main);
-    this.link("Open integration options", settings, main);
+    this.quickSwitch(main);
+    this.link("Advanced device options", settings, main);
     this.button("Refresh devices", () => this.refresh(), main);
     const search = this.element("input", "", main);
     search.placeholder = "Filter by device name, profile, or entity ID";

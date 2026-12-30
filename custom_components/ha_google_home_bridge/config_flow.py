@@ -141,26 +141,31 @@ class DeviceOptions(config_entries.OptionsFlow):
                         }
             if not errors:
                 return self.async_create_entry(title="", data={"devices": devices})
+        def field(name, marker=vol.Optional, **kwargs):
+            if user_input is not None and name in user_input:
+                kwargs["description"] = {"suggested_value": user_input[name]}
+            return marker(name, **kwargs)
+
         return self.async_show_form(
             step_id="init", errors=errors,
             data_schema=vol.Schema({
-                vol.Required("operation", default="create"): selector.SelectSelector({"options": ["create", "replace", "duplicate", "enable", "disable", "delete"]}),
-                vol.Optional("device"): selector.SelectSelector({"options": [
+                field("operation", vol.Required, default="create"): selector.SelectSelector({"options": ["create", "replace", "duplicate", "enable", "disable", "delete"]}),
+                field("device"): selector.SelectSelector({"options": [
                     {"value": key, "label": value["name"]} for key, value in devices.items()
                 ]}),
-                vol.Optional("name"): selector.TextSelector(),
-                vol.Optional("profile", default="switch"): selector.SelectSelector({"options": PROFILES}),
-                vol.Optional("source"): selector.EntitySelector(),
-                vol.Optional("state_sources"): selector.EntitySelector({"multiple": True}),
-                vol.Optional("aggregation", default="all"): selector.SelectSelector({"options": ["all", "any"]}),
-                vol.Optional("optimistic", default=False): selector.BooleanSelector(),
-                vol.Optional("brightness_target"): selector.EntitySelector({"filter": [{"domain": "light"}]}),
-                vol.Optional("color_target"): selector.EntitySelector({"filter": [{"domain": "light"}]}),
-                vol.Optional("speed_target"): selector.EntitySelector({"filter": [{"domain": "fan"}]}),
-                vol.Optional("command_targets"): selector.TextSelector({"multiline": True}),
-                vol.Optional("feedback"): selector.TextSelector({"multiline": True}),
-                vol.Optional("on"): selector.ActionSelector(),
-                vol.Optional("off"): selector.ActionSelector(),
-                vol.Optional("enabled", default=False): selector.BooleanSelector(),
+                field("name"): selector.TextSelector(),
+                field("profile", default="switch"): selector.SelectSelector({"options": PROFILES}),
+                field("source"): selector.EntitySelector(),
+                field("state_sources"): selector.EntitySelector({"multiple": True}),
+                field("aggregation", default="all"): selector.SelectSelector({"options": ["all", "any"]}),
+                field("optimistic", default=False): selector.BooleanSelector(),
+                field("brightness_target"): selector.EntitySelector({"filter": [{"domain": "light"}]}),
+                field("color_target"): selector.EntitySelector({"filter": [{"domain": "light"}]}),
+                field("speed_target"): selector.EntitySelector({"filter": [{"domain": "fan"}]}),
+                field("command_targets"): selector.TextSelector({"multiline": True}),
+                field("feedback"): selector.TextSelector({"multiline": True}),
+                field("on"): selector.ActionSelector(),
+                field("off"): selector.ActionSelector(),
+                field("enabled", default=False): selector.BooleanSelector(),
             }),
         )

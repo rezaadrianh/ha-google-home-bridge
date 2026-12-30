@@ -8,20 +8,20 @@
    `https://github.com/rezaadrianh/ha-google-home-bridge` as an **Integration**.
    On HA versions with built-in **Marketplace**, add the same URL as a custom
    integration repository there.
-2. Open **HA Google Home Bridge** and download **v1.0.0-rc.2**. If the tag is
+2. Open **HA Google Home Bridge** and download **v1.0.0-rc.3**. If the tag is
    hidden, enable pre-release versions for the repository. Leave them enabled
    to receive subsequent release candidates.
 3. Restart Home Assistant. Open **Settings → Devices & services → Add
    integration** and select **HA Google Home Bridge**.
-4. Open **Google Home Bridge** in the sidebar as an administrator. Use the
-   integration options to create or edit virtual devices.
+4. Open **Google Home Bridge** in the sidebar as an administrator. Use
+   **Create a test switch** for a first ON/OFF test.
 
 New versions are distributed as GitHub releases. Apply them through HACS or
 Marketplace and restart Home Assistant when prompted.
 
 ### Manual ZIP installation
 
-1. Back up Home Assistant. Extract the [release ZIP](https://github.com/rezaadrianh/ha-google-home-bridge/releases/tag/v1.0.0-rc.2) and copy its
+1. Back up Home Assistant. Extract the [release ZIP](https://github.com/rezaadrianh/ha-google-home-bridge/releases/tag/v1.0.0-rc.3) and copy its
    `custom_components/ha_google_home_bridge` folder into the Home Assistant
    configuration directory under `custom_components`.
 2. Restart Home Assistant. Open **Settings → Devices & services → Add
@@ -29,18 +29,21 @@ Marketplace and restart Home Assistant when prompted.
 3. Open **Google Home Bridge** in the sidebar as an administrator. Use the
    integration options to create or edit virtual devices.
 
-## 2. Create a harmless first switch
+## 2. Create your first switch from the sidebar
 
 1. In Home Assistant **Settings → Devices & services → Helpers**, create a
    Toggle named Bridge Test. Note its actual entity ID.
-2. Select **Create** in the bridge options. Use the **switch** profile and
-   select Bridge Test as the state source.
-3. Add an ON action `input_boolean.turn_on` and an OFF action
-   `input_boolean.turn_off`. Both target Bridge Test.
-4. Enable commands explicitly. Find the proxy in the bridge panel. The proxy is
-   hidden by default in standard discovery, so use its displayed entity ID.
-5. Run a native switch ON/OFF action in Home Assistant using the proxy. Turn
-   Bridge Test off directly and check that the proxy also updates.
+2. Open the **Google Home Bridge** sidebar and find **Create a test switch**.
+   Select Bridge Test, give the proxy a name, then select **Create test switch**.
+   You can select an available supported light such as a native Tuya lamp
+   instead of the Toggle if you want to test that light directly.
+3. The bridge creates the ON and OFF actions for the selected entity and uses
+   its real state as feedback. Select the new proxy in the wizard and run
+   **Test ON** and **Test OFF**. Neither creating nor testing the proxy exposes
+   it to Google Home.
+
+Use **Advanced device options** when you need custom actions, separate
+feedback sources, or a profile other than an ON/OFF switch.
 
 ## 3A. Link with Home Assistant Link
 

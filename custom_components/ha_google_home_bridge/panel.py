@@ -15,6 +15,7 @@ from homeassistant.helpers.storage import Store
 
 from . import DOMAIN
 from .actions import validate_hass_sequence
+from .policy import supports_target
 from .onboarding import (
     CONFIRM_STEPS, STEPS, TEST_COMMANDS, blocker, current_entry,
     load_draft, provider_status, test_signature, test_switch,
@@ -23,6 +24,7 @@ from .onboarding import (
 URL = "/ha_google_home_bridge_assets/panel.js"
 PANEL = "ha-google-home-bridge"
 LOCK = DOMAIN + ".onboarding_lock"
+TEST_SOURCE_DOMAINS = {"light", "switch", "input_boolean"}
 
 
 async def async_register(hass):
@@ -34,6 +36,7 @@ async def async_register(hass):
     websocket_api.async_register_command(hass, save)
     websocket_api.async_register_command(hass, bulk)
     websocket_api.async_register_command(hass, test_device)
+    websocket_api.async_register_command(hass, create_test_switch)
     websocket_api.async_register_command(hass, request_sync)
     await hass.http.async_register_static_paths([
         StaticPathConfig(URL, str(Path(__file__).with_name("panel.js")), False),
@@ -75,6 +78,11 @@ async def status(hass, connection, msg):
         progress = await _progress(hass, entry, draft)
     connection.send_result(msg["id"], {
         "entry_id": entry.entry_id, "devices": devices,
+        "test_sources": [
+            {"entity_id": state.entity_id, "name": state.name}
+            for state in hass.states.async_all()
+            if _test_source(registry, state)
+        ],
         "areas": [{"id": area.id, "name": area.name} for area in ar.async_get(hass).async_list_areas()],
         "manual_available": "google_assistant" in hass.config.components,
         "manual_sync_available": hass.services.has_service("google_assistant", "request_sync"),
@@ -215,6 +223,47 @@ async def bulk(hass, connection, msg):
         result[key] = "updated"
     hass.config_entries.async_update_entry(entry, options={**entry.options, "devices": devices})
     connection.send_result(msg["id"], result)
+
+
+def _test_source(registry, state):
+    """Accept approved registered binary-feedback sources for quick setup."""
+    if state is None or state.domain not in TEST_SOURCE_DOMAINS or state.state not in {"on", "off"}:
+        return None
+    entry = registry.async_get(state.entity_id)
+    return entry if entry and supports_target(state.domain, entry.platform) else None
+
+
+@websocket_api.websocket_command({
+    vol.Required("type"): DOMAIN + "/create_test_switch",
+    vol.Required("source"): str,
+    vol.Required("name"): vol.All(str, vol.Strip, vol.Length(min=1, max=120)),
+})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def create_test_switch(hass, connection, msg):
+    """Create an ON/OFF proxy for one native source without exposing it."""
+    entry = current_entry(hass)
+    if entry is None:
+        connection.send_error(msg["id"], "not_loaded", "Set up the integration first.")
+        return
+    state = hass.states.get(msg["source"])
+    registry_entry = _test_source(er.async_get(hass), state)
+    if registry_entry is None:
+        connection.send_error(msg["id"], "invalid_source", "Select a supported light, switch or Toggle helper that is available.")
+        return
+
+    def action(command):
+        return {"action": f"{state.domain}.{command}", "target": {"entity_id": state.entity_id}}
+
+    devices = dict(entry.options.get("devices", {}))
+    key = uuid4().hex
+    devices[key] = {
+        "name": msg["name"], "profile": "switch", "source": state.entity_id,
+        "source_registry_id": registry_entry.id, "enabled": True,
+        "on": [action("turn_on")], "off": [action("turn_off")],
+    }
+    hass.config_entries.async_update_entry(entry, options={**entry.options, "devices": devices})
+    connection.send_result(msg["id"], {"key": key})
 
 
 @websocket_api.websocket_command({

@@ -13,6 +13,14 @@ SAFE_SERVICES = {
 
 # Explicitly reviewed platforms. Helpers have no arbitrary action implementation.
 SAFE_PLATFORMS = {"input_boolean", "input_number", "hue", "zha", "zwave_js", "esphome"}
+EXTRA_PLATFORMS_BY_DOMAIN = {"light": {"tuya"}}
+
+
+def supports_target(domain, platform):
+    """Check whether a native platform is approved for this action domain."""
+    if domain == "button":
+        return platform == "wake_on_lan"
+    return platform in SAFE_PLATFORMS or platform in EXTRA_PLATFORMS_BY_DOMAIN.get(domain, ())
 
 
 def validate_sequence(sequence, lookup, resolve_automation=None):
@@ -80,8 +88,7 @@ def _validate(sequence, lookup, depth, budget, resolve_automation):
             if not isinstance(entity_id, str) or not entity_id.startswith(domain + "."):
                 return False
             entry = lookup(entity_id)
-            accepted_platforms = {"wake_on_lan"} if domain == "button" else SAFE_PLATFORMS
-            if entry is None or entry.platform not in accepted_platforms:
+            if entry is None or not supports_target(domain, entry.platform):
                 return False
         data = step.get("data", {})
         if not isinstance(data, dict):

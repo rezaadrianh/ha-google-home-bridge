@@ -15,6 +15,25 @@ def lookup(_entity_id):
 
 
 class PolicyTests(unittest.TestCase):
+    def test_tuya_is_supported_only_for_explicit_light_targets(self):
+        def tuya(_):
+            return SimpleNamespace(platform="tuya")
+
+        actions = [
+            {"action": service, "target": {"entity_id": ["light.desklamp"]}}
+            for service in ("light.turn_on", "light.turn_off")
+        ]
+        self.assertTrue(policy.validate_sequence(actions, tuya))
+        self.assertTrue(policy.validate_sequence([{
+            **actions[0], "data": {"brightness": 128},
+        }], tuya))
+        self.assertFalse(policy.validate_sequence([
+            {"action": "switch.turn_on", "target": {"entity_id": "switch.tuya_socket"}},
+        ], tuya))
+        self.assertFalse(policy.validate_sequence([
+            {"action": "light.turn_on", "target": {"device_id": "desk"}},
+        ], tuya))
+
     def check_light(self, data):
         return policy.validate_sequence(
             [{"action": "light.turn_on", "target": {"entity_id": "light.test"}, "data": data}],

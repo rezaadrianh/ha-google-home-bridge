@@ -7,10 +7,10 @@ A Home Assistant custom integration that exposes configurable virtual devices th
 [![Open in My Home Assistant](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=rezaadrianh&repository=ha-google-home-bridge&category=integration)
 
 1. In **HACS → ⋮ → Custom repositories**, add `https://github.com/rezaadrianh/ha-google-home-bridge` as an **Integration**. On Home Assistant versions with built-in **Marketplace**, add the same URL as a custom integration repository there.
-2. Open **HA Google Home Bridge**, choose **Download**, and select **v1.0.0-rc.2**. Enable pre-release versions for this repository if the RC is not listed or if you want future RC updates.
-3. Restart Home Assistant. Open **Settings → Devices & services → Add integration**, add **HA Google Home Bridge**, then open its sidebar panel.
+2. Open **HA Google Home Bridge**, choose **Download**, and select **v1.0.0-rc.3**. Enable pre-release versions for this repository if the RC is not listed or if you want future RC updates.
+3. Restart Home Assistant. Open **Settings → Devices & services → Add integration**, add **HA Google Home Bridge**, then open its sidebar panel. Use **Create a test switch** to select a supported light, switch or Toggle helper.
 
-Keep the repository installed through HACS or Marketplace. Future tagged GitHub releases appear through the normal update flow. After applying an update, restart Home Assistant when prompted. For manual installation, use the ZIP on the [RC2 release page](https://github.com/rezaadrianh/ha-google-home-bridge/releases/tag/v1.0.0-rc.2).
+Keep the repository installed through HACS or Marketplace. Future tagged GitHub releases appear through the normal update flow. After applying an update, restart Home Assistant when prompted. For manual installation, use the ZIP on the [RC3 release page](https://github.com/rezaadrianh/ha-google-home-bridge/releases/tag/v1.0.0-rc.3).
 
 Select a state entity and configure the ON and OFF actions independently. A momentary switch or scene needs an activation action. Select **Enable commands** only after reviewing the targets. Saved edits disable commands again. Review the revised mapping and use the enable operation to re-arm it. Native HA entity settings handle area and display name.
 

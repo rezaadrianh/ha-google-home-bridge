@@ -269,7 +269,8 @@ async def smoke(config_dir):
         assert hass.states.get(projection.entity_id).state == "28.0"
         await wizard_smoke(hass, entry, projection.entity_id)
         await advanced_smoke(hass, entry)
-        print("Core configuration, wizard, bulk, manual intents and independent advanced feedback passed.")
+        await tuya_options_smoke(hass, entry)
+        print("Core configuration, wizard, bulk, manual intents, advanced feedback and Tuya options passed.")
     finally:
         await hass.async_stop()
 
@@ -306,6 +307,60 @@ async def advanced_smoke(hass, entry):
     hass.states.async_set("sensor.shade_smoke_position", "unknown")
     await hass.async_block_till_done()
     assert hass.states.get(cover.entity_id).state == "unavailable"
+
+
+async def tuya_options_smoke(hass, entry):
+    """Keep the whole form after a rejected target, then save a Tuya light proxy."""
+    registry = entity_registry.async_get(hass)
+    desk = registry.async_get_or_create("light", "tuya", "ghb-tuya-desklamp", suggested_object_id="desklamp")
+    hass.states.async_set(desk.entity_id, "off")
+    flow = await hass.config_entries.options.async_init(entry.entry_id)
+    data = {
+        "operation": "create", "name": "Desklamp Bridge Test", "profile": "switch",
+        "source": desk.entity_id, "enabled": True, "optimistic": False,
+        "on": [{"action": "light.turn_on", "target": {"area_id": "desk"}}],
+        "off": [{"action": "light.turn_off", "target": {"entity_id": [desk.entity_id]}}],
+    }
+    result = await hass.config_entries.options.async_configure(flow["flow_id"], data)
+    assert result["type"] == "form" and result["errors"] == {"base": "unsafe"}, result
+    suggestions = {
+        str(field.schema): field.description["suggested_value"]
+        for field in result["data_schema"].schema
+        if field.description and "suggested_value" in field.description
+    }
+    assert all(suggestions.get(key) == value for key, value in data.items()), suggestions
+    result = await hass.config_entries.options.async_configure(flow["flow_id"], {
+        **data, "on": [{"action": "light.turn_on", "target": {"entity_id": [desk.entity_id]}}],
+    })
+    assert result["type"] == "create_entry", result
+    await hass.async_block_till_done()
+    assert hass.states.get("switch.desklamp_bridge_test").state == "off"
+
+    user = await hass.auth.async_create_user("Tuya smoke admin", group_ids=[GROUP_ID_ADMIN])
+    refresh = await hass.auth.async_create_refresh_token(user, "http://localhost:18123")
+    token = hass.auth.async_create_access_token(refresh)
+    async with ClientSession() as session:
+        async with session.ws_connect("http://127.0.0.1:18123/api/websocket") as ws:
+            assert (await ws.receive_json())["type"] == "auth_required"
+            await ws.send_json({"type": "auth", "access_token": token})
+            assert (await ws.receive_json())["type"] == "auth_ok"
+            await ws.send_json({"id": 1, "type": DOMAIN + "/status"})
+            result = await ws.receive_json()
+            assert desk.entity_id in {item["entity_id"] for item in result["result"]["test_sources"]}
+            await ws.send_json({
+                "id": 2, "type": DOMAIN + "/create_test_switch",
+                "source": desk.entity_id, "name": "Desklamp Quick Test",
+            })
+            created = await ws.receive_json()
+            assert created["success"], created
+    await hass.async_block_till_done()
+    key = created["result"]["key"]
+    definition = entry.options["devices"][key]
+    assert definition["on"] == [{"action": "light.turn_on", "target": {"entity_id": desk.entity_id}}]
+    assert definition["off"] == [{"action": "light.turn_off", "target": {"entity_id": desk.entity_id}}]
+    entity_id = registry.async_get_entity_id("switch", DOMAIN, key)
+    assert hass.states.get(entity_id).state == "off"
+    assert not async_should_expose(hass, "cloud.google_assistant", entity_id)
 
 
 if __name__ == "__main__":
