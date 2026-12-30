@@ -30,7 +30,7 @@ def current_entry(hass):
 
 
 def test_target(hass, entry, key, config=None):
-    """Return an available entity and the local test required for onboarding."""
+    """Return an available entity and its optional local test type."""
     device = definitions(entry).get(key) if entry else None
     if (
         not device or entry.state is not ConfigEntryState.LOADED
@@ -100,17 +100,12 @@ def steps_for(route, kind):
     return tuple(step for step in STEPS.get(route, ()) if step != skipped)
 
 
-def blocker(step, target, tested, provider, manual_test=False):
+def blocker(step, target, provider):
     """Explain the first incomplete prerequisite for a checkpoint."""
     if step is None:
         return None
     if not target:
         return "Select a compatible, available device."
-    if step in {"test", "exposure", "connection", *FINISH}:
-        if target[1] == "power" and set(tested) != TEST_COMMANDS.keys():
-            return "Verify both ON and OFF in Home Assistant."
-        if target[1] != "power" and not manual_test:
-            return "Confirm the local test before continuing."
     if step in {"exposure", "connection", *FINISH} and not provider.get("exposed"):
         return "Expose this device through the selected connection."
     if step in {"connection", *FINISH} and not provider.get("linked"):

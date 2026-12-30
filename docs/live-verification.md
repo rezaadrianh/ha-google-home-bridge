@@ -7,7 +7,8 @@ Google Home app version, locale, device profile and actual result.
 | --- | --- |
 | HACS and Marketplace install | The integration appears in Integrations. Add service opens the device wizard and the saved record appears on the integration page. |
 | Upgrade from RC4 | Desklamp keeps its existing device registry ID, entity ID, provider exposure and matching tests. |
-| New Link | Select a proxy, verify ON and OFF, expose before linking, then confirm discovery, a Google command and state feedback |
+| Optional local test | Select Next without testing and check that no device action runs. Test ON and Test OFF remain available. |
+| New Link | Select a device, expose it before linking, then confirm discovery, a Google command and state feedback |
 | Existing Link | The wizard skips creating a new account link. Verify exposure, discovery and both control directions |
 | Link with YAML filter | The panel directs the user to the existing YAML path |
 | Manual onboarding | Follow the in-panel Google Console and HomeGraph instructions, apply the HA configuration and verify linking, discovery, control and state feedback |

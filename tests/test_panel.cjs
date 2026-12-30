@@ -48,6 +48,26 @@ const elements = (root) => [root, ...root.children.flatMap(elements)];
 const find = (root, label) => elements(root).find((item) => item.textContent === label);
 const click = (panel, label) => find(panel, label).listeners.click();
 
+for (const kind of ["power", "state"]) {
+  test(`local ${kind} test can be skipped without sending a device command`, async () => {
+    const panel = makePanel({
+      next_step: "test", completed: ["device"], test: kind, tested: [],
+    });
+    const commands = [];
+    panel.connection.callWS = (payload) => { commands.push({...payload}); };
+    panel.refresh = () => {};
+    assert.equal(find(panel, "Next").disabled, false);
+    if (kind === "power") {
+      assert.ok(find(panel, "Test ON"));
+      assert.ok(find(panel, "Test OFF"));
+    }
+    await click(panel, "Next");
+    assert.deepEqual(commands, [{
+      type: "ha_google_home_bridge/save_onboarding", action: "advance", step: "test", confirmed: false,
+    }]);
+  });
+}
+
 test("fresh Link offers a native exposure action before account registration", async () => {
   const panel = makePanel({
     provider: "link", route: "link_new", next_step: "exposure", completed: ["device", "test"],

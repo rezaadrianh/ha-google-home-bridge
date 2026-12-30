@@ -4,7 +4,7 @@
 
 1. Back up Home Assistant.
 2. Open **HACS → ⋮ → Custom repositories**. Add `https://github.com/rezaadrianh/ha-google-home-bridge` as an **Integration**. If your Home Assistant version offers custom integration repositories in **Marketplace**, you can also use that route.
-3. Open **HA Google Home Bridge** in HACS, select **Download**, and choose **v1.0.0-rc.6**. Show pre-releases if the version is hidden. If HACS offers **Redownload**, open it and select the newer tag.
+3. Open **HA Google Home Bridge** in HACS, select **Download**, and choose **v1.0.0-rc.7**. Show pre-releases if the version is hidden. If HACS offers **Redownload**, open it and select the newer tag.
 4. Restart Home Assistant. For a new install, open **Settings → Devices & services → Integrations → Add integration** and search for **HA Google Home Bridge**. For an update, find the existing card in **Integrations** after restarting.
 5. Open the **HA Google Home Bridge** card. You can add devices with **Add service**, then open the configuration panel from the same page.
 
@@ -20,7 +20,7 @@ On RC4 upgrades, the migration attaches existing devices to the integration page
 2. Under **Entity, automation, script, or helper**, select your lamp. Alternatively choose the **Device**, then pick its light entity. Leave **Setup mode** on **Recommend from this source**.
 3. Review the type and capabilities. Select **Use original entity**. For a lamp that supports dimming, the summary includes **Light** and **Brightness**. RGB and color temperature depend on the underlying lamp.
 4. After saving, find the lamp under the integration's services. Open the Bridge configuration panel. Select your Google Home connection, choose the lamp under **Device to set up**, and continue.
-5. Run **Test ON** and **Test OFF**. Start with the opposite of the current state. Verify that the physical lamp follows both commands.
+5. Select **Next** on the optional local test when you are ready to continue. To check the lamp first, use **Test ON** and **Test OFF**, starting with the opposite of the current state.
 
 If you already expose an on/off proxy for that lamp, Google can show both representations. After testing the native lamp, use **Device details → Stop exposure** for the old proxy if you want a single card. This is separate from removing the proxy record.
 
@@ -28,33 +28,33 @@ If you already expose an on/off proxy for that lamp, Google can show both repres
 
 1. Open **Add service**, select a Home Assistant automation and choose **Create a virtual device**.
 2. Use **Momentary switch** for an action that should run once per activation. Review the prefilled **On or activate actions**. The automation must be inspectable by the Bridge and respect its own conditions.
-3. Enable commands only after reviewing the action. Save, open its entity in Home Assistant, activate it, and confirm the actual result in the wizard.
+3. Enable commands only after reviewing the action. Save, then select **Next** on the optional test. Use **Open entity** if you want to verify the action from Home Assistant first.
 4. For an ON/OFF routine such as Gaming Time, choose **Switch** and provide an explicit ON and OFF action. Under **Power feedback entities**, select the devices that are actually affected. Choose **all** if all must be on or **any** if any on should count. The automation's enabled toggle represents whether it can trigger. Use the underlying devices for power feedback.
 
 ### Example with a temperature sensor
 
 1. Open **Add service**, choose a temperature sensor, and review its native recommendation.
 2. If supported, choose **Use original entity**. Keep the sensor's device class and unit as reported by Home Assistant.
-3. In **Test in Home Assistant**, check its value and unit and confirm the observation. To finish setup, confirm discovery and the reported value in Google Home. The wizard skips command tests for a state-only device.
+3. In **Optional test in Home Assistant**, select **Next** or check the sensor value and unit first. To finish setup, confirm discovery and the reported value in Google Home. The wizard skips command tests for a state-only device.
 
 ## 3. Choose your existing connection or set up a new one
 
 ### I already use Google Home with Home Assistant
 
 1. In the configuration panel, choose the connection you already have, **Home Assistant Link** or **Google Developer project**.
-2. Complete the local device test. For an already exposed device, the wizard detects exposure and continues. Otherwise choose **Expose through Link** or **Expose this device**. The manual path previews the target, validates the change, and makes a YAML backup. If prompted, restart HA and open the same panel again.
+2. Continue past the optional local test. For an already exposed device, the wizard detects exposure and continues. Otherwise choose **Expose through Link** or **Expose this device**. The manual path previews the target, validates the change, and makes a YAML backup. If prompted, restart HA and open the same panel again.
 3. Existing linked connections can continue to discovery. Use **Request device sync** in the wizard when available if the device has not appeared.
 
 ### I want to use Home Assistant Link
 
 1. Sign in to Home Assistant Link in Home Assistant and enable Google Home under **Settings → Voice assistants**.
-2. In the Bridge configuration panel choose **Home Assistant Link**. Test your device, then select **Expose through Link**. If your Link setup uses a YAML filter, update that filter to allow the exact entity. The Bridge shows why it cannot use the exposure button in that case.
+2. In the Bridge configuration panel choose **Home Assistant Link**. Continue past the optional test, then select **Expose through Link**. If your Link setup uses a YAML filter, update that filter to allow the exact entity. The Bridge shows why it cannot use the exposure button in that case.
 3. In the Google Home app open **Devices → + Add → Works with Google Home**. Find **Home Assistant Cloud by Nabu Casa** and link it. Return to the wizard and select **Check again** if it is still waiting.
 4. Continue to the device checks in section 4. [Home Assistant Link instructions](https://support.nabucasa.com/hc/en-us/articles/25619376817053-Google-Assistant)
 
 ### I want to use my own Google Developer project
 
-Select **Google Developer project** in the Bridge configuration panel and complete the local device test. At the exposure step, the wizard guides you through the following screens.
+Select **Google Developer project** in the Bridge configuration panel and continue past the optional local test. At the exposure step, the wizard guides you through the following screens.
 
 1. **Check public HTTPS.** Open your HA URL on your phone with Wi-Fi off. Once the HA login page loads, enter that HTTPS origin in the wizard. Select **HTTPS works · Next**.
 2. **Create the project.** Open [Google Home Developer Console](https://console.home.google.com/projects), choose **Create a project**, give it a name, and create it. If you already own a project, select **Open**. Copy the **Project ID** displayed below the project name. Paste it into the wizard and select **Next**.

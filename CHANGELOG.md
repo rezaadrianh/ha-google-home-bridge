@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.0-rc.7
+
+- Make the Home Assistant device test optional. Select **Next** to continue to exposure without running a device command. Google Home verification remains a separate step.
+
 ## 1.0.0-rc.6
 
 - Offer fresh Google Developer project setup after manual Google Home YAML is removed, even when Home Assistant still marks the Google Home component as loaded.

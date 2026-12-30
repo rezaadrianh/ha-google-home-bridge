@@ -6,7 +6,7 @@ const googleConsole = "https://console.home.google.com/";
 
 const stepTitles = {
   device: "Choose a device",
-  test: "Test in Home Assistant",
+  test: "Optional test in Home Assistant",
   exposure: "Connect the device to Google Home",
   connection: "Link your account in Google Home",
   discovery: "Find the device in Google Home",
@@ -344,7 +344,7 @@ class BridgePanel extends HTMLElement {
       }
       case "test":
         if (test === "power" && selected) {
-          this.element("p", "If the device is off, start with Test ON.", card);
+          this.element("p", "The test buttons change the device's power. Select Next to continue without testing.", card);
           const actions = this.element("div", "", card, "ghb-actions");
           for (const [command, label] of [["turn_on", "Test ON"], ["turn_off", "Test OFF"]]) {
             this.button(label + (draft.tested.includes(command) ? " ✓" : ""), () => this.test(selected, command), actions);
@@ -355,7 +355,8 @@ class BridgePanel extends HTMLElement {
             : "Open the device in Home Assistant and try its control. For a scene or automation, verify the expected result.";
           this.element("p", instructions, card);
           if (selected?.entity_id) this.button("Open entity", () => this.moreInfo(selected.entity_id), card);
-          confirmation = "I verified the result in Home Assistant.";
+          confirmation = "I verified the result in Home Assistant (optional).";
+          this.element("p", "You can select Next without testing.", card);
         }
         break;
       case "exposure":
@@ -400,11 +401,12 @@ class BridgePanel extends HTMLElement {
       const label = this.element("label", confirmation, card, "ghb-confirm");
       check = this.element("input", "", label);
       check.type = "checkbox";
+      if (step === "test") check.checked = Boolean(draft.manual_test);
       label.prepend(check);
     }
-    const canConfirmTest = step === "test" && Boolean(test && test !== "power");
-    const blocked = Boolean(draft.blocker) && !canConfirmTest;
-    if (blocked && !["device", "exposure", "test"].includes(step)) {
+    const confirmationRequired = Boolean(check) && step !== "test";
+    const blocked = Boolean(draft.blocker);
+    if (blocked && !["device", "exposure"].includes(step)) {
       this.element("p", draft.blocker, card, "ghb-muted");
     }
     const actions = this.element("div", "", card, "ghb-actions");
@@ -415,8 +417,8 @@ class BridgePanel extends HTMLElement {
     if (step !== "exposure" || !blocked) {
       const last = completed.length + 1 === steps.length;
       const advance = this.button(last ? "Finish" : "Next", () => this.save("advance", {step, confirmed: Boolean(check?.checked)}), actions, true);
-      advance.disabled = blocked || Boolean(check);
-      if (check) check.addEventListener("change", () => { advance.disabled = blocked || !check.checked; });
+      advance.disabled = blocked || confirmationRequired;
+      if (confirmationRequired) check.addEventListener("change", () => { advance.disabled = blocked || !check.checked; });
     }
   }
 

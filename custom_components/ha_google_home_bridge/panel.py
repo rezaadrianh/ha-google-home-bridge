@@ -53,7 +53,7 @@ async def async_register(hass):
 async def async_show(hass):
     await panel_custom.async_register_panel(
         hass, webcomponent_name="ha-google-home-bridge", frontend_url_path=PANEL,
-        module_url=URL + "?v=6", require_admin=True, config_panel_domain=DOMAIN,
+        module_url=URL + "?v=7", require_admin=True, config_panel_domain=DOMAIN,
     )
 
 
@@ -131,24 +131,27 @@ async def _progress(hass, entry, draft, config=None):
     selected = test_target(hass, entry, key, config)
     entity_id = selected[0].entity_id if selected else None
     provider = await provider_status(hass, draft["provider"], entity_id, config=config)
+    signature = test_signature(entry, key, entity_id) if selected else None
+    saved_target = draft.get("target_signature") or draft.get("signature")
+    target_changed = saved_target is not None and saved_target != signature
     tested = []
     manual_test = False
-    if selected and draft.get("signature") == test_signature(entry, key, entity_id):
+    if signature is not None and draft.get("signature") == signature:
         tested = draft.get("tested", [])
         manual_test = draft.get("manual_test", False)
     kind = selected[1] if selected else None
     steps = steps_for(draft["route"], kind)
     completed = []
     for step, saved in zip(steps, draft["completed"]):
-        missing = blocker(step, selected, tested, provider, manual_test)
-        if step != saved or missing:
+        missing = blocker(step, selected, provider)
+        if step != saved or missing or (step == "exposure" and target_changed):
             break
         completed.append(step)
     next_step = steps[len(completed)] if len(completed) < len(steps) else None
     return {
         "provider": draft["provider"], "route": draft["route"], "key": key,
         "steps": steps, "completed": completed, "next_step": next_step,
-        "tested": tested, "blocker": blocker(next_step, selected, tested, provider, manual_test),
+        "tested": tested, "blocker": blocker(next_step, selected, provider),
         "test": kind, "manual_test": manual_test, "manual_setup": draft.get("manual_setup", {}),
         "link_editable": draft["provider"] == "link" and bool(provider.get("editable")),
         "linked": bool(provider.get("linked")),
@@ -195,7 +198,7 @@ def _apply_manual_configuration(config_dir, entity_id, project, key, expose=True
 
 
 class ManualExposureView(HomeAssistantView):
-    """Explicitly authorized native YAML changes for the selected tested proxy."""
+    """Explicitly authorized native YAML changes for selected devices."""
 
     url = "/api/ha_google_home_bridge/manual_exposure"
     name = "api:ha_google_home_bridge:manual_exposure"
@@ -248,7 +251,7 @@ class ManualExposureView(HomeAssistantView):
                 progress = await _progress(hass, entry, draft)
                 target = test_target(hass, entry, draft.get("key"))
                 if progress["next_step"] != "exposure" or target is None or not expose:
-                    return self.json_message("Finish the Home Assistant test for this device first.", 400)
+                    return self.json_message("Continue to the exposure step with an available device first.", 400)
                 if payload.get("target", target[0].entity_id) != target[0].entity_id:
                     return self.json_message("The selected device changed. Refresh and try again.", 409)
                 entity_ids = [] if progress["selected_exposed"] else [target[0].entity_id]
@@ -346,21 +349,23 @@ async def save(hass, connection, msg):
                 if not step or msg.get("step") != step:
                     connection.send_error(msg["id"], "invalid_progress", "Refresh and complete the current step.")
                     return
-                local_confirmation = step == "test" and progress["test"] in {"command", "state", "trigger"}
-                if progress["blocker"] and not (local_confirmation and msg["confirmed"]):
+                if progress["blocker"]:
                     connection.send_error(msg["id"], "prerequisite", progress["blocker"])
                     return
-                if (step in CONFIRM_STEPS or local_confirmation) and not msg["confirmed"]:
+                if step in CONFIRM_STEPS and not msg["confirmed"]:
                     connection.send_error(msg["id"], "confirmation_required", "Confirm the result you observed in Google Home.")
                     return
-                if local_confirmation:
+                local_confirmation = step == "test" and msg["confirmed"] and progress["test"] != "power"
+                if step == "exposure" or local_confirmation:
                     target = test_target(hass, entry, draft.get("key"))
                     if not target:
                         connection.send_error(msg["id"], "unavailable", "The device is no longer available.")
                         return
-                    draft.update(
-                        signature=test_signature(entry, draft["key"], target[0].entity_id), manual_test=True,
-                    )
+                    signature = test_signature(entry, draft["key"], target[0].entity_id)
+                    if step == "exposure":
+                        draft["target_signature"] = signature
+                    else:
+                        draft.update(signature=signature, manual_test=True)
                 draft["completed"] = [*completed, step]
         await hass.data[DOMAIN].async_save(draft)
     connection.send_result(msg["id"])
@@ -371,14 +376,15 @@ def _archive(draft):
     history = dict(draft.get("history", {}))
     if draft.get("key") and draft.get("route"):
         history[draft["provider"] + ":" + draft["key"]] = {
-            field: draft.get(field) for field in ("completed", "tested", "signature", "manual_test", "route")
+            field: draft.get(field)
+            for field in ("completed", "tested", "signature", "target_signature", "manual_test", "route")
         }
     return history
 
 
 def _resume(draft, key):
     saved = draft.get("history", {}).get(draft["provider"] + ":" + key) if key else None
-    draft.update(key=key, completed=[], tested=[], signature=None, manual_test=False)
+    draft.update(key=key, completed=[], tested=[], signature=None, target_signature=None, manual_test=False)
     if saved:
         draft.update(saved)
 

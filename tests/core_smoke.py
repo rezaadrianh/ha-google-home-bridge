@@ -283,12 +283,11 @@ async def manual_apply_smoke(hass, session, token, source):
         await call("save_onboarding", action="start", provider="manual")
         await call("save_onboarding", action="select", key=created["key"])
         await call("save_onboarding", action="advance", step="device")
-        for command in ("turn_on", "turn_off"):
-            verified = await call("test_device", key=created["key"], command=command)
-            assert verified["verified"], verified
+        original_state = hass.states.get(source).state
         await call("save_onboarding", action="advance", step="test")
         draft = (await call("status"))["draft"]
         assert draft["next_step"] == "exposure" and not draft["selected_exposed"], draft
+        assert draft["tested"] == [] and hass.states.get(source).state == original_state, draft
         endpoint = "http://127.0.0.1:18123/api/ha_google_home_bridge/manual_exposure"
         async with session.post(endpoint, headers=headers, json={}) as response:
             assert response.status == 400
@@ -379,9 +378,11 @@ async def onboarding_smoke(hass, session, token, entity_id, fulfill):
             result = await save("select", key=key)
             assert result["success"], (result, (await call("status"))["result"])
             await advance("device")
-            await assert_blocked("test", "prerequisite")
-            await test_switch()
+            before = hass.states.get(entity_id).state
+            draft = await status()
+            assert draft["next_step"] == "test" and not draft["blocker"] and not draft["tested"], draft
             await advance("test")
+            assert hass.states.get(entity_id).state == before
             await assert_blocked("exposure", "prerequisite")
             result = await call(
                 "expose_entity", namespace="homeassistant",
@@ -394,6 +395,14 @@ async def onboarding_smoke(hass, session, token, entity_id, fulfill):
             await assert_blocked("connection", "confirmation_required")
             await advance("connection", confirmed=True)
             await finish_google()
+            bridge_entry = next(iter(hass.config_entries.async_entries(DOMAIN)))
+            device = next(item for item in bridge_entry.subentries.values() if item.unique_id == key)
+            hass.config_entries.async_update_subentry(
+                bridge_entry, device, data={**device.data, "aggregation": "any"},
+            )
+            await hass.async_block_till_done()
+            draft = await status()
+            assert draft["selected_exposed"] and draft["next_step"] == "exposure", draft
             result = await call(
                 "expose_entity", namespace="homeassistant",
                 assistants=["cloud.google_assistant"], entity_ids=[entity_id], should_expose=False,
