@@ -1,12 +1,13 @@
 """Admin panel and persisted onboarding checkpoints."""
 from asyncio import Lock, get_running_loop, wait_for
+import json
 from pathlib import Path
 from uuid import uuid4
 
 import voluptuous as vol
 
 from homeassistant.components import frontend, panel_custom, websocket_api
-from homeassistant.components.http import StaticPathConfig
+from homeassistant.components.http import KEY_HASS, KEY_HASS_USER, HomeAssistantView, StaticPathConfig, require_admin
 from homeassistant.core import Context, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import area_registry as ar, device_registry as dr, entity_registry as er
@@ -15,6 +16,7 @@ from homeassistant.helpers.storage import Store
 
 from . import DOMAIN
 from .actions import validate_hass_sequence
+from .manual_config import ManualConfigError, apply as apply_manual, prepare as prepare_manual
 from .policy import supports_target
 from .onboarding import (
     CONFIRM_STEPS, STEPS, TEST_COMMANDS, blocker, current_entry,
@@ -38,6 +40,7 @@ async def async_register(hass):
     websocket_api.async_register_command(hass, test_device)
     websocket_api.async_register_command(hass, create_test_switch)
     websocket_api.async_register_command(hass, request_sync)
+    hass.http.register_view(ManualExposureView())
     await hass.http.async_register_static_paths([
         StaticPathConfig(URL, str(Path(__file__).with_name("panel.js")), False),
     ])
@@ -114,6 +117,83 @@ async def _progress(hass, entry, draft):
         "linked": bool(provider.get("linked")),
         "selected_exposed": bool(provider.get("exposed")),
     }
+
+
+def _apply_manual_configuration(config_dir, entity_id, project, key):
+    """Use the native YAML loader and validate the exact Google configuration."""
+    from homeassistant.components.google_assistant import CONFIG_SCHEMA
+    from homeassistant.util.yaml import Secrets, load_yaml_dict
+
+    secrets = Secrets(config_dir)
+
+    def loader(path):
+        return load_yaml_dict(path, secrets)
+
+    edit = prepare_manual(config_dir, loader, entity_id, project=project, key=key)
+    backup = apply_manual(config_dir, edit, loader, CONFIG_SCHEMA)
+    return {"backup": backup, "created": bool(edit.credential)}
+
+
+class ManualExposureView(HomeAssistantView):
+    """Explicitly authorized native YAML changes for the selected tested proxy."""
+
+    url = "/api/ha_google_home_bridge/manual_exposure"
+    name = "api:ha_google_home_bridge:manual_exposure"
+
+    @require_admin
+    async def post(self, request):
+        """Apply one exposure change, using the HTTP body for any new key."""
+        data = bytearray()
+        async for chunk in request.content.iter_chunked(8192):
+            data.extend(chunk)
+            if len(data) > 16384:
+                return self.json_message("The service account JSON file is too large.", 400)
+        try:
+            payload = json.loads(data)
+        except (ValueError, UnicodeError):
+            return self.json_message("The request or JSON key is invalid.", 400)
+        if (
+            not isinstance(payload, dict) or payload.get("confirm") is not True
+            or payload.keys() - {"confirm", "project", "key"}
+        ):
+            return self.json_message("Review and confirm the configuration change first.", 400)
+        if payload.get("key") is not None and not request.secure:
+            return self.json_message("Open Home Assistant over HTTPS to upload a Google service account key.", 400)
+        hass = request.app[KEY_HASS]
+        async with hass.data[LOCK]:
+            entry = current_entry(hass)
+            draft = load_draft(await hass.data[DOMAIN].async_load())
+            if not entry or draft["provider"] != "manual":
+                return self.json_message("Select the manual Google Home route first.", 400)
+            progress = await _progress(hass, entry, draft)
+            switch = test_switch(hass, entry, draft.get("key"))
+            if progress["next_step"] != "exposure" or switch is None:
+                return self.json_message("Finish ON and OFF testing for the selected switch first.", 400)
+            if progress["selected_exposed"]:
+                return self.json({"exposed": True, "restart_needed": False})
+            try:
+                result = await hass.async_add_executor_job(
+                    _apply_manual_configuration, Path(hass.config.config_dir).resolve(),
+                    switch.entity_id, payload.get("project"), payload.get("key"),
+                )
+            except ManualConfigError as err:
+                return self.json_message(str(err), 400)
+            except Exception:
+                # Do not echo YAML, file contents, or native schema exceptions containing secrets.
+                return self.json_message("Native configuration validation failed. No change was applied.", 400)
+            if not result["created"] and hass.services.has_service("google_assistant", "reload"):
+                try:
+                    await hass.services.async_call(
+                        "google_assistant", "reload", {},
+                        blocking=True, context=Context(user_id=request[KEY_HASS_USER].id),
+                    )
+                except HomeAssistantError:
+                    pass
+            native = await provider_status(hass, "manual", switch.entity_id)
+            return self.json({
+                "exposed": bool(native.get("exposed")), "restart_needed": not native.get("exposed"),
+                "backup": result["backup"],
+            })
 
 
 @websocket_api.websocket_command({

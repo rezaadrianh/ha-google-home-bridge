@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.0-rc.4
+
+- Guide first-time manual Google Home setup through project selection, Cloud-to-cloud,
+  HomeGraph, and service account creation.
+- Apply a validated, backed-up YAML change from the wizard for supported layouts.
+  Reuse existing Google Home projects and credentials when exposing a proxy.
+- Reduce clutter during onboarding and keep bulk device controls collapsed.
+
 ## 1.0.0-rc.3
 
 - Support entity-targeted Tuya lights in light action mappings.

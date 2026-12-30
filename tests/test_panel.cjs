@@ -23,10 +23,16 @@ class Element {
 }
 
 let Panel;
+const session = new Map();
 vm.runInNewContext(
   readFileSync(path.join(__dirname, "../custom_components/ha_google_home_bridge/panel.js"), "utf8"),
   {
     HTMLElement: Element, document: {createElement: (tag) => new Element(tag)},
+    URL, navigator: {}, window: {confirm: () => true, isSecureContext: true},
+    sessionStorage: {
+      getItem: (key) => session.get(key),
+      setItem: (key, value) => session.set(key, value)
+    },
     customElements: {define: (_, implementation) => { Panel = implementation; }}
   }
 );
@@ -103,4 +109,44 @@ test("the sidebar creates a test switch and retains its inputs on a rejected req
     source: "light.desklamp", name: "Desklamp Bridge",
   });
   assert.ok(elements(root).some((item) => item.textContent === "Test rejection"));
+});
+
+test("manual Google Home guides fresh projects through Console and HomeGraph", async () => {
+  session.clear();
+  const panel = render({
+    provider: "manual", route: "manual", key: "switch", next_step: "exposure",
+    steps: ["device", "test", "exposure"], completed: ["device", "test"]
+  });
+  let view = elements(panel);
+  view.find((item) => item.placeholder === "your-google-project-id").value = "fixture-project-012";
+  view.find((item) => item.placeholder === "https://your-ha.example").value = "https://fixture.example";
+  await view.find((item) => item.textContent === "Next: connect Google to HA").listeners.click();
+  view = elements(panel);
+  assert.ok(view.some((item) => item.textContent === "https://fixture.example/api/google_assistant"));
+  assert.ok(view.some((item) => item.textContent.includes("email and name as separate scopes")));
+  await view.find((item) => item.textContent === "Saved in Google").listeners.click();
+  view = elements(panel);
+  assert.ok(view.some((item) => item.href === "https://console.cloud.google.com/apis/library/homegraph.googleapis.com?project=fixture-project-012"));
+  await view.find((item) => item.textContent === "I have the JSON key").listeners.click();
+  assert.ok(elements(panel).some((item) => item.type === "file"));
+});
+
+test("existing manual setup applies exposure without project details or a new key", async () => {
+  session.clear();
+  const panel = render({
+    provider: "manual", route: "manual", key: "switch", next_step: "exposure",
+    steps: ["device", "test", "exposure"], completed: ["device", "test"]
+  });
+  panel.data.manual_available = true;
+  let call;
+  panel.connection.fetchWithAuth = (path, args) => {
+    call = [path, JSON.parse(args.body)];
+    return {ok: true, json: () => ({exposed: true, restart_needed: false})};
+  };
+  panel.refresh = () => {};
+  panel.render();
+  const view = elements(panel);
+  assert.ok(!view.some((item) => item.type === "file"));
+  await view.find((item) => item.textContent === "Expose this switch").listeners.click();
+  assert.deepEqual(call, ["/api/ha_google_home_bridge/manual_exposure", {confirm: true}]);
 });

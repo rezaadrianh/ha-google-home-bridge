@@ -7,3 +7,4 @@ __pycache__/
 *.zip.sha256
 .storage/
 secrets.yaml
+ghb_google_home_service_account.json

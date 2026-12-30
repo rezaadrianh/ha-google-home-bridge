@@ -8,7 +8,7 @@
    `https://github.com/rezaadrianh/ha-google-home-bridge` as an **Integration**.
    On HA versions with built-in **Marketplace**, add the same URL as a custom
    integration repository there.
-2. Open **HA Google Home Bridge** and download **v1.0.0-rc.3**. If the tag is
+2. Open **HA Google Home Bridge** and download **v1.0.0-rc.4**. If the tag is
    hidden, enable pre-release versions for the repository. Leave them enabled
    to receive subsequent release candidates.
 3. Restart Home Assistant. Open **Settings → Devices & services → Add
@@ -21,7 +21,7 @@ Marketplace and restart Home Assistant when prompted.
 
 ### Manual ZIP installation
 
-1. Back up Home Assistant. Extract the [release ZIP](https://github.com/rezaadrianh/ha-google-home-bridge/releases/tag/v1.0.0-rc.3) and copy its
+1. Back up Home Assistant. Extract the [release ZIP](https://github.com/rezaadrianh/ha-google-home-bridge/releases/tag/v1.0.0-rc.4) and copy its
    `custom_components/ha_google_home_bridge` folder into the Home Assistant
    configuration directory under `custom_components`.
 2. Restart Home Assistant. Open **Settings → Devices & services → Add
@@ -67,38 +67,30 @@ feedback sources, or a profile other than an ON/OFF switch.
 
 ## 3B. Use the manual Cloud-to-cloud integration
 
-1. Select the manual route, choose the bridge proxy in the wizard, and use
-   **Test ON** and **Test OFF** to verify both transitions. Set up public
-   HTTPS with a trusted certificate and check the origin on a
-   different network. Keep your HA credentials in HA's own sign-in page.
-2. Create a Google Home Developer Console project and Cloud-to-cloud
-   integration. Enter its project ID and your origin in the wizard's
-   Console-value helper. Copy the generated OAuth client ID, authorization URL,
-   token URL and fulfillment URL. Follow the official manual setup for the
-   Console-side client secret and scopes.
-3. Enable HomeGraph API in the same project. Create its dedicated service
-   account and save the JSON credentials in the Home Assistant configuration
-   directory. Keep the file out of this repository and out of diagnostics.
-4. Merge the following into the existing configuration. Preserve the site's
-   existing project ID and includes if Google Home was already configured.
+1. Select **Manual Google Home** in the sidebar wizard. Choose your proxy and
+   verify **Test ON** and **Test OFF**. Continue to **Expose the selected proxy**.
+2. If Home Assistant already has a manual Google Home integration, click
+   **Expose this switch**. The wizard backs up the affected YAML file and
+   changes only that proxy's exposure. Existing project, credentials and
+   entity settings are preserved. If reload is unavailable, the wizard
+   offers a restart.
+3. For a first setup, the wizard shows four steps. Open an existing project
+   or create one, enter its Project ID and your publicly reachable HA HTTPS
+   origin, then copy the Cloud-to-cloud endpoint and account linking values.
+   In the same project, enable HomeGraph and download the service account
+   JSON. Choose that file in the wizard and click **Apply configuration**.
+   The wizard validates and backs up the YAML, stores the key in a dedicated
+   local file and configures default-deny exposure. Restart when prompted.
+4. In Google Home, link the appropriate **[test]** integration and sign in to
+   HA if the service is not already linked. Confirm discovery, control and
+   HA-to-Google state feedback separately.
 
-   ```yaml
-   google_assistant:
-     project_id: your-google-project-id
-     service_account: !include google-home-service-account.json
-     report_state: true
-     expose_by_default: false
-     entity_config:
-       switch.actual_bridge_entity_id:
-         expose: true
-   ```
-
-5. Run HA's configuration check. Restart for first setup or credential
-   changes. For later exposure changes, use the native reload action when
-   available or restart. Use native sync if Google discovery is pending.
-6. In Google Home, link the appropriate **[test]** integration and sign in to
-   HA. Refresh the panel once Google has completed the initial sync. Confirm
-   discovery, the Google command, and HA-to-Google state feedback separately.
+You still complete Google Console and Google Home actions in your own
+account. Use the public HTTPS URL for uploading a new key. The wizard
+supports normal block-style YAML and a dedicated `!include` for Google
+Home or its entity mapping. If Google Home is configured through HA
+packages or an unsupported YAML structure, the wizard leaves the file
+untouched. Follow the native Google Home documentation for that layout.
 
 After upgrading from RC1, select your provider and test device again. Existing
 device definitions and native exposure settings are preserved. The wizard

@@ -6,6 +6,7 @@ import tempfile
 from types import SimpleNamespace
 
 from aiohttp import ClientSession
+import yaml
 from homeassistant import bootstrap, config_entries, core, loader
 from homeassistant.auth.const import GROUP_ID_ADMIN
 from homeassistant.components.cloud.const import DATA_CLOUD
@@ -110,6 +111,54 @@ async def wizard_smoke(hass, entry, entity_id):
         await hass.async_block_till_done()
         query = await fulfill("QUERY", {"devices": [{"id": switch}]})
         assert query["devices"][switch]["on"] is False, query
+        await manual_apply_smoke(hass, session, token, source)
+
+
+async def manual_apply_smoke(hass, session, token, source):
+    """Apply manual exposure using the authenticated wizard and actual HA YAML."""
+    headers = {"Authorization": "Bearer " + token}
+    async with session.ws_connect("http://127.0.0.1:18123/api/websocket") as ws:
+        assert (await ws.receive_json())["type"] == "auth_required"
+        await ws.send_json({"type": "auth", "access_token": token})
+        assert (await ws.receive_json())["type"] == "auth_ok"
+        message_id = 0
+
+        async def call(kind, **values):
+            nonlocal message_id
+            message_id += 1
+            await ws.send_json({"id": message_id, "type": DOMAIN + "/" + kind, **values})
+            result = await ws.receive_json()
+            assert result["id"] == message_id and result["success"], result
+            return result.get("result")
+
+        created = await call("create_test_switch", source=source, name="Wizard YAML Test")
+        await hass.async_block_till_done()
+        await call("save_onboarding", action="start", provider="manual")
+        await call("save_onboarding", action="select", key=created["key"])
+        await call("save_onboarding", action="advance", step="device")
+        for command in ("turn_on", "turn_off"):
+            verified = await call("test_device", key=created["key"], command=command)
+            assert verified["verified"], verified
+        await call("save_onboarding", action="advance", step="test")
+        draft = (await call("status"))["draft"]
+        assert draft["next_step"] == "exposure" and not draft["selected_exposed"], draft
+        endpoint = "http://127.0.0.1:18123/api/ha_google_home_bridge/manual_exposure"
+        async with session.post(endpoint, headers=headers, json={}) as response:
+            assert response.status == 400
+        async with session.post(endpoint, headers=headers, json={"confirm": True, "key": {}}) as response:
+            assert response.status == 400
+            assert "HTTPS" in (await response.text())
+        async with session.post(endpoint, headers=headers, json={"confirm": True}) as response:
+            assert response.status == 200, await response.text()
+            result = await response.json()
+        assert result["exposed"] is not result["restart_needed"], result
+        file = Path(hass.config.path("configuration.yaml"))
+        backup = Path(hass.config.path(result["backup"]))
+        previous = yaml.safe_load(backup.read_text(encoding="utf-8"))
+        updated = yaml.safe_load(file.read_text(encoding="utf-8"))
+        assert "switch.wizard_yaml_test" not in previous["google_assistant"]["entity_config"]
+        previous["google_assistant"]["entity_config"]["switch.wizard_yaml_test"] = {"expose": True}
+        assert previous == updated, updated
 
 
 async def onboarding_smoke(hass, session, token, entity_id, fulfill):
@@ -240,6 +289,9 @@ async def smoke(config_dir):
             },
             "input_boolean": {},
         }
+        (config_dir / "configuration.yaml").write_text(
+            yaml.safe_dump(config), encoding="utf-8",
+        )
         assert await bootstrap.async_from_config_dict(config, hass) is hass
         await hass.async_start()
         result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
@@ -270,7 +322,8 @@ async def smoke(config_dir):
         await wizard_smoke(hass, entry, projection.entity_id)
         await advanced_smoke(hass, entry)
         await tuya_options_smoke(hass, entry)
-        print("Core configuration, wizard, bulk, manual intents, advanced feedback and Tuya options passed.")
+        await fresh_manual_yaml_smoke(hass, config_dir)
+        print("Core wizard, bulk, manual exposure, new-project configuration, and Tuya tests passed.")
     finally:
         await hass.async_stop()
 
@@ -307,6 +360,34 @@ async def advanced_smoke(hass, entry):
     hass.states.async_set("sensor.shade_smoke_position", "unknown")
     await hass.async_block_till_done()
     assert hass.states.get(cover.entity_id).state == "unavailable"
+
+
+async def fresh_manual_yaml_smoke(hass, config_dir):
+    """Verify new native Google configuration with the actual HA YAML loader."""
+    from custom_components.ha_google_home_bridge.panel import _apply_manual_configuration
+    from homeassistant.util.yaml import Secrets, load_yaml_dict
+
+    fresh = config_dir / "fresh_google_config"
+    fresh.mkdir()
+    path = fresh / "configuration.yaml"
+    path.write_text("# Existing configuration\ninput_boolean: {}\n", encoding="utf-8")
+    project = "ghb-fixture-project"
+    key = {
+        "type": "service_account", "project_id": project,
+        "client_email": f"fixture@{project}.iam.gserviceaccount.com",
+        "private_key": "-----BEGIN PRIVATE KEY-----\nfictional fixture\n-----END PRIVATE KEY-----\n",
+    }
+    result = await hass.async_add_executor_job(
+        _apply_manual_configuration, fresh, "switch.desklamp_bridge", project, key,
+    )
+    assert result["created"], result
+    document = load_yaml_dict(path, Secrets(fresh))
+    assert document["input_boolean"] == {}
+    config = document["google_assistant"]
+    assert config["project_id"] == project and config["report_state"]
+    assert config["expose_by_default"] is False
+    assert config["entity_config"] == {"switch.desklamp_bridge": {"expose": True}}
+    assert config["service_account"]["client_email"] == key["client_email"]
 
 
 async def tuya_options_smoke(hass, entry):
