@@ -3,6 +3,14 @@ const settings = "/config/integrations/integration/" + domain;
 const manualGuide = "https://www.home-assistant.io/integrations/google_assistant/";
 const linkGuide = "https://support.nabucasa.com/hc/en-us/articles/25619376817053-Google-Assistant";
 const googleConsole = "https://console.home.google.com/";
+const resultLabels = {
+  completed: "Bridge finished the action call",
+  unavailable: "Bridge commands are disabled or the device is unavailable",
+  busy: "Bridge was already running an action",
+  needs_review: "Bridge blocked an action that needs review",
+  timed_out: "Bridge stopped waiting for the action",
+  failed: "The action failed in Home Assistant"
+};
 
 const stepTitles = {
   device: "Choose a device",
@@ -78,8 +86,17 @@ class BridgePanel extends HTMLElement {
       this.data = await this.connection.callWS({type: domain + "/status"});
       this.restartNeeded = Boolean(this.data.restart_needed);
       this.render();
+      const url = window.location && new URL(window.location.href);
+      const key = url?.searchParams.get("device");
+      if (key && this.openedKey !== key) {
+        this.openedKey = key;
+        const device = this.data.devices.find((item) => item.key === key);
+        if (device?.test) await this.connectDevice(device);
+        else if (device) this.notice("This device is saved. Enable commands or check availability before connecting it.");
+      }
     } catch (error) {
-      this.textContent = error.message || String(error);
+      if (this.noticeElement) this.notice(error.message || String(error), true);
+      else this.textContent = error.message || String(error);
     }
   }
 
@@ -87,6 +104,41 @@ class BridgePanel extends HTMLElement {
     this.notice("");
     await this.connection.callWS({type: domain + "/save_onboarding", action, ...fields});
     await this.refresh();
+  }
+
+  async connectDevice(device) {
+    const {draft, link_linked: link, manual_linked: manual} = this.data;
+    if (draft.route) await this.save("connect", {key: device.key});
+    else if (Boolean(link) !== Boolean(manual)) {
+      await this.save("start", {provider: link ? "link" : "manual", key: device.key});
+    } else {
+      this.pendingKey = device.key;
+      this.render();
+      this.notice("Choose a Google Home connection for " + device.name + ".");
+    }
+    this.querySelector?.(".ghb-wizard")?.scrollIntoView({block: "start"});
+  }
+
+  deviceEvidence(parent, device) {
+    const checks = device.verification || {};
+    this.element("p", "Saved in Home Assistant", parent);
+    if (device.exposed) this.element("p", "Exposed through this connection", parent);
+    if (checks.sync_at) this.element("p", "Sync requested · " + new Date(checks.sync_at).toLocaleString(), parent);
+    if (checks.discovered) this.element("p", "Found in Google Home · confirmed", parent);
+    if (checks.control) this.element("p", "Control confirmed in Google Home", parent);
+    if (checks.feedback) this.element("p", "State updates confirmed in Google Home", parent);
+  }
+
+  commandEvidence(parent, device) {
+    const checks = device.verification || {};
+    const message = checks.received_at
+      ? "Latest Google command received by Home Assistant · " + new Date(checks.received_at).toLocaleString()
+      : "No Google command has been observed for this device in this session.";
+    this.element("p", message, parent, "ghb-muted");
+    const result = checks.bridge_result;
+    if (result && resultLabels[result.result]) {
+      this.element("p", resultLabels[result.result] + " · " + new Date(result.at).toLocaleString(), parent, "ghb-muted");
+    }
   }
 
   async manualRequest(values) {
@@ -299,7 +351,7 @@ class BridgePanel extends HTMLElement {
   wizard(parent, draft, devices) {
     const {provider, completed, next_step: step, steps, route, test} = draft;
     const selected = devices.find((device) => device.key === draft.key);
-    const card = this.element("section", "", parent, "ghb-card");
+    const card = this.element("section", "", parent, "ghb-card ghb-wizard");
     if (!route) {
       this.element("h2", "Connect Google Home", card);
       const choices = this.data.link_linked ? ["link", "manual"] : ["manual", "link"];
@@ -380,16 +432,21 @@ class BridgePanel extends HTMLElement {
         this.element("p", "Open Devices in the Google Home app and find this device by name.", card);
         if (provider === "manual" && this.data.manual_sync_available) {
           this.button("Request device sync", async () => {
-            await this.connection.callWS({type: domain + "/request_sync"});
+            await this.connection.callWS({type: domain + "/request_sync", key: draft.key});
+            await this.refresh();
             this.notice("Sync requested. Check your Google Home devices again.");
           }, card);
+        } else if (provider === "link") {
+          this.element("p", "If the device is missing, ask Google to sync your devices and check again.", card, "ghb-muted");
         }
+        if (selected) this.deviceEvidence(card, selected);
         break;
       case "control":
         this.element("p", selected?.capabilities?.traits.includes("Brightness")
           ? "In Google Home, turn the lamp on and set it to 50%. Check the lamp and its brightness in Home Assistant."
           : "Try the device control in Google Home. Verify the result in Home Assistant.", card);
-        this.element("p", "If Google shows an error, check whether the physical device changed and check Settings → System → Logs before retrying.", card, "ghb-muted");
+        if (selected) this.commandEvidence(card, selected);
+        this.button("Refresh command status", () => this.refresh(), card);
         break;
       case "feedback":
         this.element("p", "Change or observe the source in Home Assistant. Check that the same state or value appears in Google Home.", card);
@@ -485,31 +542,35 @@ class BridgePanel extends HTMLElement {
       });
       this.element("strong", device.name, title);
       const type = (device.capabilities?.type || device.profile).replaceAll("_", " ").toLowerCase();
-      const state = device.exposed ? "Exposed" : device.test ? "Ready to connect" : "Check device";
-      this.element("span", type + " · " + (device.mode === "native" ? "Direct" : "Virtual") + " · " + state, row, "ghb-muted");
-      if (!device.exposed && device.test) {
-        this.button("Set up in Google Home", async () => {
-          if (draft.route) await this.save("select", {key: device.key});
-          else {
-            this.pendingKey = device.key;
-            parent.scrollIntoView?.({block: "start"});
-            this.notice("Choose a Google Home connection for " + device.name + ".");
-          }
-        }, row);
+      const checks = device.verification || {};
+      const complete = checks.discovered && (device.test === "state" || checks.control) && (device.test === "trigger" || checks.feedback);
+      const state = checks.control ? "Control confirmed" : checks.discovered ? "Found in Google Home" :
+        device.exposed ? checks.sync_at ? "Sync requested" : "Exposed" : "Saved in Home Assistant";
+      this.element("span", type + " · " + state, row, "ghb-muted");
+      if (device.test && !complete) {
+        this.button(device.exposed ? "Continue verification" : "Set up in Google Home", () => this.connectDevice(device), row, true);
+      } else {
+        this.link("Edit in Integrations", settings, row);
       }
       const details = this.element("details", "", row);
-      this.element("summary", "Device details", details);
+      this.element("summary", "Device options", details);
+      this.deviceEvidence(details, device);
+      this.commandEvidence(details, device);
       if (device.entity_id) {
         this.element("p", device.entity_id + (device.state ? " · " + device.state : ""), details);
         this.button("Open entity", () => this.moreInfo(device.entity_id), details);
       }
       if (device.capabilities?.traits.length) this.element("p", device.capabilities.traits.join(", "), details);
+      if (device.test === "power") {
+        this.button("Test ON", () => this.test(device, "turn_on"), details);
+        this.button("Test OFF", () => this.test(device, "turn_off"), details);
+      }
       const other = devices.find((item) => item.key !== device.key && item.exposed && item.source && item.source === device.source);
       if (other) this.element("p", "This source also appears in Google Home as " + other.name + ".", details, "ghb-muted");
       if (device.exposed && availableExposure) {
         this.button("Stop exposure", () => this.changeExposure([device], false), details);
       }
-      this.link("Edit in Integrations", settings, details);
+      if (device.test && !complete) this.link("Edit in Integrations", settings, details);
     }
     search.addEventListener("input", () => {
       for (const row of list.children) row.hidden = !row.dataset.search.includes(search.value.trim().toLowerCase());

@@ -14,6 +14,7 @@ from homeassistant.components.cloud.const import DATA_CLOUD
 from homeassistant.components.google_assistant.const import DATA_CONFIG as GOOGLE_YAML_CONFIG
 from homeassistant.components.homeassistant.exposed_entities import async_should_expose
 from homeassistant.components.light import DATA_COMPONENT as DATA_LIGHT, ColorMode, LightEntity
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import device_registry, entity_registry
 
 DOMAIN = "ha_google_home_bridge"
@@ -57,6 +58,7 @@ async def wizard_smoke(hass, entry, entity_id):
                 return result
 
             result = await call("status")
+            assert result["success"], result
             assert result["result"]["manual_available"]
             [device] = result["result"]["devices"]
             assert device["entity_id"] == entity_id
@@ -129,6 +131,15 @@ async def wizard_smoke(hass, entry, entity_id):
         assert result["commands"][0]["status"] == "SUCCESS", result
         await hass.async_block_till_done()
         assert hass.states.get(source).state == "on"
+        async with session.ws_connect("http://127.0.0.1:18123/api/websocket") as ws:
+            await ws.receive_json()
+            await ws.send_json({"type": "auth", "access_token": token})
+            assert (await ws.receive_json())["type"] == "auth_ok"
+            await ws.send_json({"id": 1, "type": DOMAIN + "/status"})
+            devices = (await ws.receive_json())["result"]["devices"]
+            evidence = next(device["verification"] for device in devices if device["entity_id"] == switch)
+            assert evidence["received_at"] and evidence["bridge_result"]["result"] == "completed", evidence
+            assert evidence["discovered"] and evidence["control"] and evidence["feedback"], evidence
         await hass.services.async_call("input_boolean", "turn_off", {"entity_id": source}, blocking=True)
         await hass.async_block_till_done()
         query = await fulfill("QUERY", {"devices": [{"id": switch}]})
@@ -136,6 +147,120 @@ async def wizard_smoke(hass, entry, entity_id):
         scene_exposure_smoke(hass, source)
         await manual_apply_smoke(hass, session, token, source)
         await native_light_smoke(hass, entry, session, token, fulfill)
+        await guided_mapping_smoke(hass, entry, source)
+
+
+async def guided_mapping_smoke(hass, entry, source):
+    """Exercise both guided paths and review before a config subentry exists."""
+    from custom_components.ha_google_home_bridge.actions import import_automation_actions
+
+    manager = hass.config_entries.subentries
+    registry = entity_registry.async_get(hass)
+    automation = "automation.smoke_turn_on"
+    on = {"action": "input_boolean.turn_on", "target": {"entity_id": source}}
+    off = {"action": "input_boolean.turn_off", "target": {"entity_id": source}}
+    await hass.services.async_call("input_boolean", "turn_off", {"entity_id": source}, blocking=True)
+    assert import_automation_actions(hass, automation)
+
+    async def configure(flow, values):
+        return await manager.async_configure(flow["flow_id"], values)
+
+    async def start(mode, entity=None):
+        flow = await manager.async_init((entry.entry_id, "device"), context={"source": "user"})
+        return await configure(flow, {"mode": mode, **({"entity": entity} if entity else {})})
+
+    async def switch_command(entity_id, command):
+        await hass.services.async_call("switch", command, {"entity_id": entity_id}, blocking=True)
+        await hass.async_block_till_done()
+
+    flow = await start("routine")
+    assert flow["step_id"] == "guided", flow
+    wrong_on = {"action": "input_boolean.turn_on", "target": {"device_id": "0123456789abcdef0123456789abcdef"}}
+    values = {"name": "Gaming Routine Fixture", "on": [wrong_on], "off": [off], "power_mode": "command",
+              "state_sources": [], "aggregation": "all"}
+    flow = await configure(flow, values)
+    assert flow["errors"] == {"on": "action_target"}, flow
+    assert flow["description_placeholders"]["action_path"] == "1", flow
+    assert {marker.schema: marker.description["suggested_value"] for marker in flow["data_schema"].schema
+            if marker.schema in values} == values
+    values["on"] = [on]
+    flow = await configure(flow, values)
+    assert flow["step_id"] == "review", flow
+    flow = await configure(flow, {"edit_mapping": True, "enabled": False})
+    assert flow["step_id"] == "guided", flow
+    flow = await configure(flow, values)
+    flow = await configure(flow, {"enabled": True})
+    assert flow["type"] == "create_entry", flow
+    await hass.async_block_till_done()
+    [routine] = [item for item in entry.subentries.values() if item.title == values["name"]]
+    switch = registry.async_get_entity_id("switch", DOMAIN, routine.unique_id)
+    assert hass.states.get(switch).state == "off" and hass.states.get(source).state == "off"
+    await switch_command(switch, "turn_on")
+    assert hass.states.get(switch).state == hass.states.get(source).state == "on"
+    await hass.services.async_call("input_boolean", "turn_off", {"entity_id": source}, blocking=True)
+    await hass.async_block_till_done()
+    assert hass.states.get(switch).state == "on"
+    # Unload/reload simulates entity reconstruction without executing ON.
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    assert hass.states.get(switch).state == "on" and hass.states.get(source).state == "off"
+    await switch_command(switch, "turn_off")
+    assert hass.states.get(switch).state == "off"
+
+    flow = await start("momentary", automation)
+    assert flow["step_id"] == "automation_mapping", flow
+    flow = await configure(flow, {"automation_mapping": "run"})
+    fields = {marker.schema: marker.description for marker in flow["data_schema"].schema}
+    assert "off" not in fields and "power_mode" not in fields
+    activate = fields["on"]["suggested_value"]
+    assert activate[0]["data"] == {"skip_condition": False}
+    flow = await configure(flow, {"name": "Momentary Fixture", "on": activate})
+    assert flow["step_id"] == "review", flow
+    flow = await configure(flow, {"enabled": True})
+    assert flow["type"] == "create_entry", flow
+    await hass.async_block_till_done()
+    [pulse] = [item for item in entry.subentries.values() if item.title == "Momentary Fixture"]
+    momentary = registry.async_get_entity_id("switch", DOMAIN, pulse.unique_id)
+    for _ in range(2):
+        await hass.services.async_call("input_boolean", "turn_off", {"entity_id": source}, blocking=True)
+        await switch_command(momentary, "turn_on")
+        assert hass.states.get(source).state == hass.states.get(momentary).state == "on"
+        await asyncio.sleep(1.1)
+        assert hass.states.get(momentary).state == "off" and hass.states.get(source).state == "on"
+    await hass.services.async_call("input_boolean", "turn_off", {"entity_id": source}, blocking=True)
+    with patch("custom_components.ha_google_home_bridge.actions.automation_sequence", return_value=[
+        {"action": "lock.unlock", "target": {"entity_id": "lock.test"}},
+    ]):
+        try:
+            await switch_command(momentary, "turn_on")
+        except HomeAssistantError as err:
+            assert "requires review" in str(err)
+        else:
+            raise AssertionError("Bridge accepted an automation changed to a protected action")
+    assert hass.states.get(source).state == "off"
+    flow = await start("routine")
+    flow = await configure(flow, {"name": "Use a native helper", "existing_helper": source, "power_mode": "command"})
+    assert flow["step_id"] == "native", flow
+    flow = await start("routine")
+    feedback = {
+        "name": "Real State Fixture", "on": [on], "off": [off], "power_mode": "feedback",
+        "state_sources": [source], "aggregation": "any",
+    }
+    flow = await configure(flow, feedback)
+    assert flow["step_id"] == "review", flow
+    assert source in flow["description_placeholders"]["feedback"], flow
+    flow = await configure(flow, {"enabled": True})
+    assert flow["type"] == "create_entry", flow
+    await hass.async_block_till_done()
+    [physical] = [item for item in entry.subentries.values() if item.title == feedback["name"]]
+    physical_id = registry.async_get_entity_id("switch", DOMAIN, physical.unique_id)
+    assert hass.states.get(physical_id).state == "off"
+    hass.states.async_set(source, "on")
+    await hass.async_block_till_done()
+    assert hass.states.get(physical_id).state == "on"
+    hass.states.async_set(source, "unavailable")
+    await hass.async_block_till_done()
+    assert hass.states.get(physical_id).state == "unavailable"
+    await hass.services.async_call("input_boolean", "turn_off", {"entity_id": source}, blocking=True)
 
 
 def scene_exposure_smoke(hass, source):
@@ -279,8 +404,16 @@ async def manual_apply_smoke(hass, session, token, source):
             return result.get("result")
 
         created = await call("create_test_switch", source=source, name="Wizard YAML Test")
-        await hass.async_block_till_done()
         await call("save_onboarding", action="start", provider="manual")
+        for _ in range(20):
+            devices = (await call("status"))["devices"]
+            created_device = next(device for device in devices if device["key"] == created["key"])
+            if created_device["test"]:
+                break
+            await asyncio.sleep(0.02)
+        else:
+            bridge_entry, = hass.config_entries.async_entries(DOMAIN)
+            raise AssertionError((created_device, bridge_entry.state, bridge_entry.reason, hass.states.get(source).state))
         await call("save_onboarding", action="select", key=created["key"])
         await call("save_onboarding", action="advance", step="device")
         original_state = hass.states.get(source).state
@@ -426,6 +559,20 @@ async def onboarding_smoke(hass, session, token, entity_id, fulfill):
         await assert_blocked("connection", "prerequisite", confirmed=True)
         await fulfill("SYNC")
         await advance("connection", confirmed=True)
+        async def sync_service(call):
+            assert call.context.user_id is not None
+
+        hass.services.async_register("google_assistant", "request_sync", sync_service)
+        try:
+            requested = await call("request_sync", key=key)
+            assert requested["success"] and requested["result"]["status"] == "requested", requested
+            evidence = next(device["verification"] for device in (await call("status"))["result"]["devices"]
+                            if device["key"] == key)
+            assert evidence["sync_at"] and not evidence["discovered"], evidence
+            duplicate = await call("request_sync", key=key)
+            assert duplicate["error"]["code"] == "sync_cooldown", duplicate
+        finally:
+            hass.services.async_remove("google_assistant", "request_sync")
         await finish_google()
 
 
@@ -446,6 +593,10 @@ async def smoke(config_dir):
                 },
             },
             "input_boolean": {},
+            "automation": [{
+                "id": "ghb_smoke_on", "alias": "Smoke Turn On", "triggers": [],
+                "actions": [{"action": "input_boolean.turn_on", "target": {"entity_id": "input_boolean.smoke_power_source"}}],
+            }],
         }
         (config_dir / "configuration.yaml").write_text(
             yaml.safe_dump(config), encoding="utf-8",

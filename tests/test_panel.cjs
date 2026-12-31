@@ -157,3 +157,30 @@ test("bulk actions stay hidden until the device is selected", () => {
   select.listeners.change();
   assert.equal(toolbar.hidden, false);
 });
+
+test("a device card starts directly on the only linked Google provider", async () => {
+  const panel = makePanel({route: null, completed: []}, {manual_linked: true});
+  let request;
+  panel.save = (action, values) => { request = {action, ...values}; };
+  await click(panel, "Set up in Google Home");
+  assert.deepEqual(request, {action: "start", provider: "manual", key: "lamp"});
+});
+
+test("sync request and observed command do not confirm control", async () => {
+  const device = {...lamp, exposed: true, verification: {
+    sync_at: "2026-12-30T01:00:00Z", received_at: "2026-12-30T01:00:01Z",
+    discovered: false, control: false, feedback: false,
+  }};
+  const panel = makePanel({
+    next_step: "discovery", completed: localSteps, steps: [...localSteps, "discovery", "control", "feedback"]
+  }, {devices: [device], manual_sync_available: true});
+  const calls = [];
+  panel.connection.callWS = (payload) => { calls.push({...payload}); };
+  panel.refresh = () => {};
+  assert.ok(elements(panel).some((element) => element.textContent.startsWith("Sync requested")));
+  assert.ok(find(panel, "Continue verification"));
+  assert.ok(!find(panel, "Control confirmed in Google Home"));
+  assert.equal(find(panel, "Next").disabled, true);
+  await click(panel, "Request device sync");
+  assert.deepEqual(calls, [{type: "ha_google_home_bridge/request_sync", key: "lamp"}]);
+});

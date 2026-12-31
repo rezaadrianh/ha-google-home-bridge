@@ -65,3 +65,17 @@ class PolicyTests(unittest.TestCase):
         self.assertFalse(policy.validate_sequence([{"if": condition, "then": [
             {"action": "lock.unlock", "target": {"entity_id": "lock.test"}}
         ]}], lookup))
+
+    def test_native_seconds_delay_respects_shared_limits(self):
+        self.assertTrue(policy.validate_sequence([{"delay": {"seconds": 5}}, {"delay": 5}], lookup))
+        self.assertEqual(policy.sequence_issue([{"delay": {"seconds": 5}}] * 3, lookup), ("action_delay", (3,)))
+        self.assertEqual(policy.sequence_issue([{"delay": {"seconds": "{{ 2 }}"}}], lookup), ("action_delay", (1,)))
+
+    def test_review_identifies_the_step_inside_a_native_automation(self):
+        trigger = {"action": "automation.trigger", "target": {"entity_id": "automation.gaming_time"},
+                   "data": {"skip_condition": False}}
+        steps = [{"delay": 1}, {"action": "light.turn_on", "target": {"device_id": "desk"}}]
+        self.assertEqual(policy.sequence_issue([trigger], lookup, lambda _: steps),
+                         ("action_target", (1, "automation.gaming_time", 2)))
+        self.assertEqual(policy.sequence_issue([trigger], lookup, lambda _: None),
+                         ("action_structure", (1, "automation.gaming_time")))

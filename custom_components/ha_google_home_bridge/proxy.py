@@ -10,11 +10,14 @@ from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity import Entity
 from homeassistant.helpers.event import async_call_later, async_track_state_change_event
 from homeassistant.helpers.script import Script, async_validate_actions_config
+from homeassistant.util import dt as dt_util
 
 from . import DOMAIN
 from .actions import validate_hass_sequence
 from .devices import subentries
 from .state import aggregate_power
+
+COMMAND_RESULTS = DOMAIN + ".command_results"
 
 
 def add_proxies(entry, add, entity_class, profiles):
@@ -42,6 +45,7 @@ class Proxy(Entity):
         self._feedback = []
         self._field_sources = {}
         self._pulse = False
+        self._command_on = False
         self._reset = None
         self._optimistic_value = None
         self._optimistic_reset = None
@@ -108,7 +112,7 @@ class Proxy(Entity):
 
     @property
     def available(self):
-        if self.definition.get("optimistic"):
+        if self.definition.get("optimistic") or self.definition.get("power_mode") == "command":
             return self.definition["enabled"]
         if self.definition["profile"] in {"scene", "momentary"}:
             return self.definition["enabled"]
@@ -128,6 +132,8 @@ class Proxy(Entity):
     def is_on(self):
         if self.definition.get("optimistic"):
             return self._optimistic_value
+        if self.definition.get("power_mode") == "command":
+            return self._command_on
         if self.definition["profile"] == "momentary":
             return self._pulse
         if self._feedback:
@@ -144,6 +150,7 @@ class Proxy(Entity):
         self.async_write_ha_state()
 
     def _cleanup(self):
+        self.hass.data.get(COMMAND_RESULTS, {}).pop(self.unique_id, None)
         if self._untrack:
             self._untrack()
         if self._reset:
@@ -190,22 +197,36 @@ class Proxy(Entity):
 
     async def _run_sequence(self, sequence):
         if not self.definition["enabled"] or not self.available:
+            self._record_result("unavailable")
             raise HomeAssistantError("Bridge command is disabled or unavailable")
         if self._lock.locked():
+            self._record_result("busy")
             raise HomeAssistantError("Bridge device is busy")
         async with self._lock:
             if not sequence or not validate_hass_sequence(self.hass, sequence):
+                self._record_result("needs_review")
                 raise HomeAssistantError("Bridge action requires review")
-            sequence = await async_validate_actions_config(self.hass, sequence)
-            self._running = Script(self.hass, sequence, self.name or self.entity_id, DOMAIN)
             try:
+                sequence = await async_validate_actions_config(self.hass, sequence)
+                self._running = Script(self.hass, sequence, self.name or self.entity_id, DOMAIN)
                 async with timeout(30):
                     await self._running.async_run(context=self._context)
             except TimeoutError as err:
                 await self._running.async_stop()
+                self._record_result("timed_out")
                 raise HomeAssistantError("Bridge command timed out. Check the source before retrying.") from err
+            except Exception:
+                self._record_result("failed")
+                raise
+            else:
+                self._record_result("completed")
             finally:
                 self._running = None
+
+    def _record_result(self, result):
+        self.hass.data.setdefault(COMMAND_RESULTS, {})[self.unique_id] = {
+            "result": result, "at": dt_util.utcnow().isoformat(),
+        }
 
     async def async_turn_on(self, **kwargs):
         if kwargs:
@@ -213,6 +234,9 @@ class Proxy(Entity):
         if self.definition["profile"] == "momentary" and self._pulse:
             return
         await self._execute("on")
+        if self.definition.get("power_mode") == "command":
+            self._command_on = True
+            self.async_write_ha_state()
         if self.definition.get("optimistic"):
             self._record_command_state(True)
         if self.definition["profile"] == "momentary":
@@ -227,6 +251,9 @@ class Proxy(Entity):
             self._clear_pulse(None)
             return
         await self._execute("off")
+        if self.definition.get("power_mode") == "command":
+            self._command_on = False
+            self.async_write_ha_state()
         if self.definition.get("optimistic"):
             self._record_command_state(False)
 

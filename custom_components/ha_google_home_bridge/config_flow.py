@@ -1,5 +1,6 @@
 """Native setup, device selection, and advanced mapping forms."""
 import json
+from urllib.parse import urlencode
 from uuid import uuid4
 
 import voluptuous as vol
@@ -11,7 +12,7 @@ from homeassistant.helpers import entity_registry as er, selector
 from homeassistant.helpers.script import async_validate_actions_config
 
 from . import DOMAIN
-from .actions import validate_hass_sequence
+from .actions import hass_sequence_issue, import_automation_actions, validate_hass_sequence
 from .devices import SUBENTRY_TYPE, add_device, source_entry, subentries
 from .mapping import parse
 from .mirror import MIRROR_DOMAINS, eligible
@@ -24,6 +25,44 @@ ADJUSTMENTS = {
     "temperature_target": ("color_temp_kelvin", "light.turn_on", "light"),
     "speed_target": ("percentage", "fan.set_percentage", "fan"),
 }
+SETUP_MODES = ["auto", "momentary", "routine", "custom"]
+POWER_DOMAINS = ["light", "switch", "fan", "binary_sensor", "input_boolean", "humidifier"]
+
+
+def panel_link(key):
+    return "/ha-google-home-bridge?" + urlencode({"device": key})
+
+
+def mapping_issue(hass, values, adjustments=()):
+    sequences = {"on": values.get("on", []), "off": values.get("off", []), "adjustments": list(adjustments)}
+    combined = []
+    for field, sequence in sequences.items():
+        if issue := hass_sequence_issue(hass, sequence):
+            return field, *issue
+        combined.extend(sequence)
+    if issue := hass_sequence_issue(hass, combined):
+        return ("base", issue[0], ())
+    return None
+
+
+def issue_context(issue):
+    field, _, path = issue
+    return {"action_section": {"on": "ON / Activate", "off": "OFF", "adjustments": "Attributes"}.get(field, "Actions"),
+            "action_path": " → ".join(str(part) for part in path) or "—"}
+
+
+def review_actions(sequence):
+    """Preview services and explicit targets without displaying parameters."""
+    lines = []
+    for step in sequence:
+        if "delay" in step:
+            lines.append("Delay")
+        elif "if" in step:
+            lines.append("If: " + review_actions(step["then"]) + (" / Else: " + review_actions(step["else"]) if step.get("else") else ""))
+        else:
+            ids = step["target"]["entity_id"]
+            lines.append(step.get("action", step.get("service")) + " → " + (ids if isinstance(ids, str) else ", ".join(ids)))
+    return " · ".join(lines) or "—"
 
 
 def form_field(values):
@@ -66,6 +105,7 @@ async def validate_proxy(hass, values, previous=None):
     source_state = hass.states.get(source) if source else None
     feedback_entities = values.get("state_sources", [])
     optimistic = values.get("optimistic", False)
+    power_mode = values.get("power_mode")
     on, off = values.get("on", []), values.get("off", [])
     name = values.get("name", "").strip()
     adjustments = {
@@ -76,7 +116,11 @@ async def validate_proxy(hass, values, previous=None):
     mirror = profile in MIRROR_DOMAINS
     if (
         not name or len(name) > 120 or profile not in PROFILES
-        or (profile not in {"momentary", "scene"} and not (source or feedback_entities or optimistic))
+        or (profile not in {"momentary", "scene"} and not (source or feedback_entities or optimistic or power_mode == "command"))
+        or (power_mode is not None and (
+            profile != "switch" or source or optimistic or power_mode not in {"command", "feedback"}
+            or (power_mode == "feedback") != bool(feedback_entities)
+        ))
         or (previous is not None and previous["profile"] != profile)
         or (source_record and source_record.platform == DOMAIN)
         or (optimistic and (profile not in {"switch", "outlet"} or source or feedback_entities))
@@ -115,8 +159,12 @@ async def validate_proxy(hass, values, previous=None):
         entry = registry.async_get(entity_id)
         if entry and entry.platform == DOMAIN:
             return None, "invalid"
+        if power_mode == "feedback" and (
+            not entry or entry.disabled_by or entity_id.partition(".")[0] not in POWER_DOMAINS
+        ):
+            return None, "feedback_entities"
         sources.append({"entity_id": entity_id, "registry_id": entry.id if entry else None})
-    if not validate_hass_sequence(hass, on + off + list(adjustments.values())):
+    if mapping_issue(hass, values, adjustments.values()):
         return None, "unsafe"
     adjustment_sources = {}
     for attribute, item in adjustments.items():
@@ -133,11 +181,11 @@ async def validate_proxy(hass, values, previous=None):
         if not supported[attribute]:
             return None, "invalid_mapping"
         adjustment_sources[attribute] = {"entity_id": entity_id, "registry_id": registry.async_get(entity_id).id}
-    try:
-        await async_validate_actions_config(hass, on)
-        await async_validate_actions_config(hass, off)
-    except (ValueError, vol.Invalid):
-        return None, "invalid"
+    for field, sequence in (("on", on), ("off", off)):
+        try:
+            await async_validate_actions_config(hass, sequence)
+        except (ValueError, vol.Invalid):
+            return None, f"action_schema_{field}"
     return {
         "name": name, "profile": profile, "source": source,
         "source_registry_id": source_record.id if source_record else None,
@@ -145,6 +193,7 @@ async def validate_proxy(hass, values, previous=None):
         "optimistic": optimistic, "adjustments": adjustments, "adjustment_sources": adjustment_sources,
         "command_targets": commands,
         "feedback": feedback, "on": on, "off": off, "enabled": values.get("enabled", False),
+        **({"power_mode": power_mode} if power_mode else {}),
     }, None
 
 
@@ -204,20 +253,23 @@ class DeviceFlow(config_entries.ConfigSubentryFlow):
     async def async_step_user(self, user_input=None):
         errors = {}
         if user_input is not None:
-            if user_input["mode"] == "custom" and not user_input.get("entity") and not user_input.get("device"):
-                return await self.async_step_virtual()
             if source := user_input.get("entity"):
                 return await self._select(source, user_input["mode"])
             if device := user_input.get("device"):
                 self._device_id = device
+                self._device_mode = user_input["mode"]
                 return await self.async_step_device()
+            if user_input["mode"] in {"momentary", "routine"}:
+                return await self._start_guided(user_input["mode"])
+            if user_input["mode"] == "custom":
+                return await self.async_step_virtual()
             errors["base"] = "choose_source"
         field = form_field(user_input or {})
         return self.async_show_form(step_id="user", errors=errors, data_schema=vol.Schema({
             field("entity"): selector.EntitySelector(),
             field("device"): selector.DeviceSelector(),
             field("mode", vol.Required, default="auto"): selector.SelectSelector({
-                "options": ["auto", "custom"], "translation_key": "mode",
+                "options": SETUP_MODES, "translation_key": "mode",
             }),
         }))
 
@@ -232,8 +284,8 @@ class DeviceFlow(config_entries.ConfigSubentryFlow):
             return self.async_abort(reason="no_entities")
         return self.async_show_form(step_id="device", data_schema=vol.Schema({
             vol.Required("entity"): selector.EntitySelector({"include_entities": entities}),
-            vol.Required("mode", default="auto"): selector.SelectSelector({
-                "options": ["auto", "custom"], "translation_key": "mode",
+            vol.Required("mode", default=self._device_mode): selector.SelectSelector({
+                "options": SETUP_MODES, "translation_key": "mode",
             }),
         }))
 
@@ -242,7 +294,152 @@ class DeviceFlow(config_entries.ConfigSubentryFlow):
         if not entry or entry.platform == DOMAIN or entry.disabled_by:
             return self.async_abort(reason="invalid_source")
         self._source = entry
+        if mode in {"momentary", "routine"} or (mode == "auto" and entry.domain == "automation"):
+            return await self._start_guided("momentary" if mode == "auto" else mode)
         return await self.async_step_virtual() if mode == "custom" else await self.async_step_native()
+
+    async def _start_guided(self, mode):
+        self._guided_mode = mode
+        self._guided_values = {}
+        if self._source:
+            state = self.hass.states.get(self._source.entity_id)
+            if state:
+                self._guided_values["name"] = state.name + " Bridge"
+            if self._source.domain == "automation":
+                return await self.async_step_automation_mapping()
+        return await self.async_step_guided()
+
+    async def async_step_automation_mapping(self, user_input=None):
+        errors = {}
+        if user_input:
+            entity_id = self._source.entity_id
+            if user_input["automation_mapping"] == "run":
+                self._guided_values["on"] = [{
+                    "action": "automation.trigger", "target": {"entity_id": entity_id},
+                    "data": {"skip_condition": False},
+                }]
+            else:
+                actions = import_automation_actions(self.hass, entity_id)
+                if actions is None:
+                    errors["automation_mapping"] = "automation_copy"
+                else:
+                    self._guided_values["on"] = actions
+            if not errors:
+                return await self.async_step_guided()
+        field = form_field(user_input or {})
+        return self.async_show_form(step_id="automation_mapping", errors=errors, data_schema=vol.Schema({
+            field("automation_mapping", vol.Required, default="run"): selector.SelectSelector({
+                "options": ["run", "copy"], "translation_key": "automation_mapping",
+            }),
+        }))
+
+    async def async_step_guided(self, user_input=None):
+        errors = {}
+        details = {"action_section": "Actions", "action_path": "—"}
+        momentary = self._guided_mode == "momentary"
+        if user_input is not None:
+            self._guided_values = dict(user_input)
+            if helper := user_input.get("existing_helper"):
+                registry = er.async_get(self.hass)
+                record = registry.async_get(helper)
+                if record and record.domain in {"input_boolean", "input_button"} and not record.disabled_by:
+                    return await self._select(helper, "auto")
+                errors["existing_helper"] = "invalid_source"
+            elif not user_input.get("on"):
+                errors["on"] = "action_required"
+            elif not momentary and not user_input.get("off"):
+                errors["off"] = "action_required"
+            else:
+                definition, error, issue = await self._guided_definition(user_input)
+                if error is None:
+                    return await self.async_step_review()
+                field = issue[0] if issue else {
+                    "feedback_entities": "state_sources", "choose_feedback": "state_sources",
+                    "action_schema_on": "on", "action_schema_off": "off", "name_required": "name",
+                }.get(error, "base")
+                errors[field] = issue[1] if issue else error
+                if issue:
+                    details = issue_context(issue)
+        field = form_field(self._guided_values)
+        fields = {
+            field("name", vol.Required): selector.TextSelector(),
+            field("on"): selector.ActionSelector(),
+        }
+        if not momentary:
+            fields.update({
+                field("off"): selector.ActionSelector(),
+                field("power_mode", vol.Required, default="command"): selector.SelectSelector({
+                    "options": ["command", "feedback"], "translation_key": "power_mode",
+                }),
+                field("state_sources"): selector.EntitySelector({"multiple": True, "filter": [{"domain": POWER_DOMAINS}]}),
+                field("aggregation", default="all"): selector.SelectSelector({"options": ["all", "any"], "translation_key": "aggregation"}),
+            })
+        if self.source != "reconfigure":
+            fields[field("existing_helper")] = selector.EntitySelector({"filter": [{"domain": ["input_boolean", "input_button"]}]})
+        return self.async_show_form(
+            step_id="guided", errors=errors, data_schema=vol.Schema(fields),
+            description_placeholders={"kind": "One-tap button" if momentary else "ON/OFF switch", **details},
+        )
+
+    async def _guided_definition(self, values):
+        previous = self._get_reconfigure_subentry().data if self.source == "reconfigure" else None
+        momentary = self._guided_mode == "momentary"
+        feedback = [] if momentary or values.get("power_mode") != "feedback" else values.get("state_sources", [])
+        mapped = {
+            **values, "profile": "momentary" if momentary else "switch", "source": None, "state_sources": feedback,
+            "off": [] if momentary else values.get("off", []),
+        }
+        if not mapped.get("name", "").strip() or len(mapped["name"].strip()) > 120:
+            return None, "name_required", None
+        if not momentary and values.get("power_mode") == "feedback" and not feedback:
+            return None, "choose_feedback", None
+        if issue := mapping_issue(self.hass, mapped):
+            return None, issue[1], issue
+        definition, error = await validate_proxy(self.hass, mapped, previous)
+        if definition:
+            definition["guided"] = True
+        return definition, error, None
+
+    async def async_step_review(self, user_input=None):
+        values = self._guided_values
+        if user_input and user_input.get("edit_mapping"):
+            return await self.async_step_guided()
+        definition, error, _ = await self._guided_definition(values)
+        if error:
+            return await self.async_step_guided(values)
+        previous = self._get_reconfigure_subentry() if self.source == "reconfigure" else None
+        if user_input:
+            definition["enabled"] = user_input["enabled"]
+            if previous:
+                return self.async_update_and_abort(self._get_entry(), previous, title=definition["name"], data=definition)
+            return self._create_proxy(definition)
+        return self.async_show_form(
+            step_id="review", data_schema=vol.Schema({
+                vol.Required("enabled", default=previous.data["enabled"] if previous else False): selector.BooleanSelector(),
+                vol.Required("edit_mapping", default=False): selector.BooleanSelector(),
+            }),
+            description_placeholders={
+                "on": review_actions(definition["on"]),
+                "off_summary": "\n\n**OFF**\n\n" + review_actions(definition["off"]) if definition["off"] else "",
+                "feedback": self._review_feedback(definition),
+            },
+        )
+
+    def _review_feedback(self, definition):
+        if self._guided_mode == "momentary":
+            return "Resets after activation"
+        sources = [ref["entity_id"] for ref in definition["state_sources"]]
+        if not sources:
+            return "Follows the switch"
+        rule = "All" if definition["aggregation"] == "all" else "Any"
+        return rule + " selected devices are on: " + ", ".join(sources)
+
+    def _create_proxy(self, definition):
+        key = uuid4().hex
+        return self.async_create_entry(
+            title=definition["name"], unique_id=key, data=definition,
+            description="continue_setup", description_placeholders={"panel": panel_link(key)},
+        )
 
     async def async_step_native(self, user_input=None):
         state = self.hass.states.get(self._source.entity_id)
@@ -268,14 +465,15 @@ class DeviceFlow(config_entries.ConfigSubentryFlow):
     def _save_native(self, state):
         key = "native:" + self._source.id
         if key in subentries(self._get_entry()):
-            return self.async_abort(reason="duplicate")
+            return self.async_abort(reason="duplicate", description_placeholders={"panel": panel_link(key)})
         return self.async_create_entry(title=state.name, unique_id=key, data={
             "name": state.name, "profile": state.domain, "source": state.entity_id,
             "source_registry_id": self._source.id, "mode": "native", "enabled": True,
-        }, description="continue_setup", description_placeholders={"panel": "/ha-google-home-bridge"})
+        }, description="continue_setup", description_placeholders={"panel": panel_link(key)})
 
     async def async_step_virtual(self, user_input=None):
         errors = {}
+        details = {"action_section": "Actions", "action_path": "—"}
         previous = self._get_reconfigure_subentry() if self.source == "reconfigure" else None
         if user_input is not None:
             definition, error = await validate_proxy(self.hass, user_input, previous.data if previous else None)
@@ -284,11 +482,13 @@ class DeviceFlow(config_entries.ConfigSubentryFlow):
                     return self.async_update_and_abort(
                         self._get_entry(), previous, title=definition["name"], data=definition,
                     )
-                return self.async_create_entry(
-                    title=definition["name"], unique_id=uuid4().hex, data=definition,
-                    description="continue_setup", description_placeholders={"panel": "/ha-google-home-bridge"},
-                )
-            errors["base"] = error
+                return self._create_proxy(definition)
+            issue = mapping_issue(self.hass, user_input) if error == "unsafe" else None
+            if issue:
+                errors[issue[0]] = issue[1]
+                details = issue_context(issue)
+            else:
+                errors[{"action_schema_on": "on", "action_schema_off": "off"}.get(error, "base")] = error
         values = user_input if user_input is not None else proxy_values(previous.data) if previous else {}
         if user_input is None and not previous and self._source:
             state = self.hass.states.get(self._source.entity_id)
@@ -318,10 +518,17 @@ class DeviceFlow(config_entries.ConfigSubentryFlow):
                         values["speed_target"] = state.entity_id
         return self.async_show_form(
             step_id="virtual", data_schema=vol.Schema(proxy_fields(form_field(values))), errors=errors,
+            description_placeholders=details,
         )
 
     async def async_step_reconfigure(self, user_input=None):
         item = self._get_reconfigure_subentry()
+        if item.data.get("guided"):
+            self._guided_mode = "momentary" if item.data["profile"] == "momentary" else "routine"
+            self._guided_values = proxy_values(item.data)
+            if mode := item.data.get("power_mode"):
+                self._guided_values["power_mode"] = mode
+            return await self.async_step_guided(user_input)
         if item.data.get("mode") != "native":
             return await self.async_step_virtual(user_input)
         source = source_entry(self.hass, item.data)
@@ -372,7 +579,7 @@ class DeviceOptions(config_entries.OptionsFlow):
             else:
                 definition, error = await validate_proxy(self.hass, user_input, item.data if item else None)
                 if error:
-                    errors["base"] = error
+                    errors[{"action_schema_on": "on", "action_schema_off": "off"}.get(error, "base")] = error
                 elif item is None:
                     add_device(self.hass, self.config_entry, uuid4().hex, definition)
                 else:

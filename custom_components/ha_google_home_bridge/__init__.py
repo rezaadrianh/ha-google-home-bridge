@@ -23,6 +23,7 @@ async def async_setup_entry(hass, entry):
     await panel.async_register(hass)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     await panel.async_show(hass)
+    panel.listen_for_google_commands(hass, entry)
     entry.async_on_unload(entry.add_update_listener(_reload))
     return True
 

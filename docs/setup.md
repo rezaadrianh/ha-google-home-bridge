@@ -4,7 +4,7 @@
 
 1. Back up Home Assistant.
 2. Open **HACS → ⋮ → Custom repositories**. Add `https://github.com/rezaadrianh/ha-google-home-bridge` as an **Integration**. If your Home Assistant version offers custom integration repositories in **Marketplace**, you can also use that route.
-3. Open **HA Google Home Bridge** in HACS, select **Download**, and choose **v1.0.0-rc.7**. Show pre-releases if the version is hidden. If HACS offers **Redownload**, open it and select the newer tag.
+3. Open **HA Google Home Bridge** in HACS, select **Download**, and choose **v1.0.0-rc.8**. Show pre-releases if the version is hidden. If HACS offers **Redownload**, open it and select the newer tag.
 4. Restart Home Assistant. For a new install, open **Settings → Devices & services → Integrations → Add integration** and search for **HA Google Home Bridge**. For an update, find the existing card in **Integrations** after restarting.
 5. Open the **HA Google Home Bridge** card. You can add devices with **Add service**, then open the configuration panel from the same page.
 
@@ -17,7 +17,7 @@ On RC4 upgrades, the migration attaches existing devices to the integration page
 ### Example with a dimmable desk lamp
 
 1. Open **HA Google Home Bridge → Add service**.
-2. Under **Entity, automation, script, or helper**, select your lamp. Alternatively choose the **Device**, then pick its light entity. Leave **Setup mode** on **Recommend from this source**.
+2. Under **Entity, automation, script, or helper**, select your lamp. Alternatively choose the **Device**, then pick its light entity. Leave **Setup mode** on **Use original entity (recommended)**.
 3. Review the type and capabilities. Select **Use original entity**. For a lamp that supports dimming, the summary includes **Light** and **Brightness**. RGB and color temperature depend on the underlying lamp.
 4. After saving, find the lamp under the integration's services. Open the Bridge configuration panel. Select your Google Home connection, choose the lamp under **Device to set up**, and continue.
 5. Select **Next** on the optional local test when you are ready to continue. To check the lamp first, use **Test ON** and **Test OFF**, starting with the opposite of the current state.
@@ -26,10 +26,11 @@ If you already expose an on/off proxy for that lamp, Google can show both repres
 
 ### Example with one automation
 
-1. Open **Add service**, select a Home Assistant automation and choose **Create a virtual device**.
-2. Use **Momentary switch** for an action that should run once per activation. Review the prefilled **On or activate actions**. The automation must be inspectable by the Bridge and respect its own conditions.
-3. Enable commands only after reviewing the action. Save, then select **Next** on the optional test. Use **Open entity** if you want to verify the action from Home Assistant first.
-4. For an ON/OFF routine such as Gaming Time, choose **Switch** and provide an explicit ON and OFF action. Under **Power feedback entities**, select the devices that are actually affected. Choose **all** if all must be on or **any** if any on should count. The automation's enabled toggle represents whether it can trigger. Use the underlying devices for power feedback.
+1. Open **Add service**. Select the automation you want to use for ON, such as Gaming Time. Choose **One-tap button** to run once per tap or **ON/OFF switch** to run separate actions for each position.
+2. Choose **Run the existing automation** to keep its conditions and call it directly. Choose **Copy and edit its actions** to build a separate sequence. A single compatible entity can be suggested for a Device target in the copy. Review the suggested entity and explicitly select entities for any target that remains unresolved.
+3. For an ON/OFF switch, add an explicit **OFF** sequence. Choose **Follow the switch** to keep the last position after a completed call, or **Follow physical devices** to display power feedback. Pick an online-status sensor for a PC or use the all/any rule for a set of devices. Use an existing normal PC shutdown action if available and verify shutdown before cutting power at an outlet.
+4. Review the actions, switch on **Enable commands from Home Assistant and linked assistants** if you are ready to use them, and save. Open **Continue with this device in Google Home Bridge**.
+5. If Bridge cannot inspect a target or service, use the action number shown to replace it with a supported entity action. To keep an existing Toggle or Input button and its HA automation, choose it under **Use an existing Toggle or Input button instead**, then review the original entity. If you already added that helper, open the link to its existing Bridge device.
 
 ### Example with a temperature sensor
 
@@ -78,7 +79,7 @@ The wizard supports block-style YAML and supported `!include` layouts. If it rep
 
 ## 5. Manage or troubleshoot
 
-- **Something went wrong.** Check whether the physical device changed, then open **Settings → System → Logs** and look for an error at that time. For a Google Developer project, use the same project's [Cloud Logging](https://developers.home.google.com/cloud-to-cloud/analytics/logging) if HA does not show an error. A visible tile confirms discovery. It does not confirm an ON/OFF command or a state update.
+- **Something went wrong.** Select **Refresh command status** at the Google Home control step. Compare the most recent command received by HA, the Bridge action result, and the physical device. If needed, check **Settings → System → Logs** for the same time. For a Google Developer project, check the project's [Cloud Logging](https://developers.home.google.com/cloud-to-cloud/analytics/logging). A sync request, an observed command, and successful physical control are separate checks.
 - **[test] missing.** Check the Google account, project ID, and draft status. Use **Works with Google Home** on your phone. A sync request is useful after the account has linked.
 - **Missing slider or color.** Check the Bridge `Light` type and traits. The source must support each advertised control. An original `switch` entity will behave as a switch unless you select a light representation with matching capabilities.
 - **Bulk changes.** Select devices in the Bridge list to show the bulk toolbar. Use **Expose** or **Stop exposure** to change Google access. Use **Remove records** to delete the Bridge entries. Removing a direct record leaves its original HA entity in place. Stop exposure before deleting a virtual device.

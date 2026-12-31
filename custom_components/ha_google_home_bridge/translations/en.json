@@ -39,7 +39,9 @@
     "error": {
       "invalid": "Check the device ID, source and required action mappings.",
       "unsafe": "The sequence contains an action or target that cannot be exposed safely.",
-      "invalid_mapping": "Check the JSON fields, entity IDs and supported profile targets."
+      "invalid_mapping": "Check the JSON fields, entity IDs and supported profile targets.",
+      "action_schema_on": "Home Assistant could not validate the ON or activation actions. Check their targets and values.",
+      "action_schema_off": "Home Assistant could not validate the OFF actions. Check their targets and values."
     }
   },
   "config_subentries": {
@@ -52,7 +54,7 @@
       "step": {
         "user": {
           "title": "Choose a Home Assistant source",
-          "description": "Choose an entity or a device. The recommended mode uses the original entity when Google Home supports it.",
+          "description": "Choose what Google Home should control. Pick a Home Assistant source to reuse it or start with actions.",
           "data": {
             "entity": "Entity, automation, script, or helper",
             "device": "Device",
@@ -101,6 +103,41 @@
           "data": {
             "name": "Name in the Bridge"
           }
+        },
+        "automation_mapping": {
+          "title": "Choose how to use the automation",
+          "description": "Run the existing automation with its conditions, or copy its actions to review and edit. Review every target before saving a copy.",
+          "data": {
+            "automation_mapping": "Automation mapping"
+          }
+        },
+        "guided": {
+          "title": "Set up {kind}",
+          "description": "Choose the actions and review them before enabling commands. If a mapping is blocked, select a helper you already configured to use that entity directly.",
+          "data": {
+            "name": "Device name",
+            "on": "ON or activate actions",
+            "off": "OFF actions",
+            "power_mode": "What should Google Home show?",
+            "state_sources": "Devices or sensors to follow",
+            "aggregation": "When the switch shows ON",
+            "existing_helper": "Use an existing Toggle or Input button instead"
+          },
+          "data_description": {
+            "state_sources": "Used when following physical devices. Choose one or more ON/OFF entities such as a PC online sensor.",
+            "existing_helper": "Selecting a helper opens its native device review and leaves this action mapping unsaved."
+          }
+        },
+        "review": {
+          "title": "Review actions and state",
+          "description": "**ON / Activate**\n\n{on}{off_summary}\n\n**State**\n\n{feedback}",
+          "data": {
+            "enabled": "Enable commands from Home Assistant and linked assistants",
+            "edit_mapping": "Return to the action editor"
+          },
+          "data_description": {
+            "enabled": "Turn this on before saving if the listed actions are ready to run."
+          }
         }
       },
       "error": {
@@ -108,24 +145,41 @@
         "unsafe": "The sequence contains an action or target that cannot be exposed safely.",
         "invalid_mapping": "Check the JSON fields, entity IDs and supported profile targets.",
         "choose_source": "Choose a device or an entity. For an action sequence without a source, choose Create a virtual device.",
-        "unsupported_native": "Google Home has no compatible representation for this entity. Choose a virtual mapping if available."
+        "unsupported_native": "Google Home has no compatible representation for this entity. Choose a virtual mapping if available.",
+        "action_required": "Add at least one action.",
+        "name_required": "Enter a name between 1 and 120 characters.",
+        "choose_feedback": "Select at least one device or sensor to follow.",
+        "feedback_entities": "Select enabled ON/OFF entities from Home Assistant.",
+        "invalid_source": "Select an enabled Toggle or Input button.",
+        "action_schema_on": "Home Assistant could not validate the ON or activation actions. Check their targets and values.",
+        "action_schema_off": "Home Assistant could not validate the OFF actions. Check their targets and values.",
+        "action_structure": "{action_section} · {action_path}: this action structure cannot be reviewed for exposure.",
+        "action_delay": "{action_section} · {action_path}: use a fixed delay of up to 5 seconds per step and 10 seconds total.",
+        "action_target": "{action_section} · {action_path}: select explicit entities in the action target. Device and area targets need to be remapped.",
+        "action_service": "{action_section} · {action_path}: this action is not supported for remote mapping.",
+        "action_platform": "{action_section} · {action_path}: the entity is missing, disabled, or uses an integration Bridge cannot review. Check the target or use an existing helper.",
+        "action_conditions": "{action_section} · {action_path}: select one automation and disable Skip conditions.",
+        "action_data": "{action_section} · {action_path}: one or more action values are out of range or unsupported.",
+        "automation_copy": "The automation has no actions that can be copied into this editor. Select Run the existing automation to review its binding."
       },
       "abort": {
         "no_entities": "This device has no enabled entities available to add.",
         "invalid_source": "Select an enabled entity from another Home Assistant integration.",
-        "duplicate": "This original entity is already listed in the bridge."
+        "duplicate": "This original entity is already listed. [Open its Bridge setup]({panel})."
       },
       "create_entry": {
-        "continue_setup": "Device added. If it needs exposure, open the [Bridge configuration]({panel}) from the integration page to test and connect it."
+        "continue_setup": "Device added. [Continue with this device in Google Home Bridge]({panel})."
       }
     }
   },
   "selector": {
     "mode": {
       "options": {
-        "auto": "Recommend from this source",
+        "auto": "Use original entity (recommended)",
         "native": "Use original entity",
-        "custom": "Create a virtual device"
+        "custom": "Advanced mapping",
+        "momentary": "One-tap button",
+        "routine": "ON/OFF switch"
       }
     },
     "profile": {
@@ -144,6 +198,24 @@
         "media_player": "Media player",
         "select": "Selector",
         "vacuum": "Vacuum"
+      }
+    },
+    "automation_mapping": {
+      "options": {
+        "run": "Run the existing automation",
+        "copy": "Copy and edit its actions"
+      }
+    },
+    "power_mode": {
+      "options": {
+        "command": "Follow the switch",
+        "feedback": "Follow physical devices"
+      }
+    },
+    "aggregation": {
+      "options": {
+        "all": "All selected devices are on",
+        "any": "At least one selected device is on"
       }
     }
   },

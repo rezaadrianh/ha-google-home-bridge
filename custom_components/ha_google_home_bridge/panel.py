@@ -2,6 +2,7 @@
 from asyncio import Lock, get_running_loop, wait_for
 import json
 from pathlib import Path
+from time import monotonic
 from uuid import uuid4
 
 import voluptuous as vol
@@ -9,11 +10,12 @@ import voluptuous as vol
 from homeassistant.components import frontend, panel_custom, websocket_api
 from homeassistant.components.google_assistant.const import DATA_CONFIG as GOOGLE_YAML_CONFIG
 from homeassistant.components.http import KEY_HASS, KEY_HASS_USER, HomeAssistantView, StaticPathConfig, require_admin
-from homeassistant.core import Context, callback
+from homeassistant.core import Context, Event, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import area_registry as ar, device_registry as dr, entity_registry as er
 from homeassistant.helpers.event import async_track_state_change_event
 from homeassistant.helpers.storage import Store
+from homeassistant.util import dt as dt_util
 
 from . import DOMAIN
 from .actions import validate_hass_sequence
@@ -21,6 +23,7 @@ from .devices import add_device, exported_entity, source_entry, subentries
 from .manual_config import ManualConfigError, apply as apply_manual, prepare as prepare_manual
 from .native import capabilities, provider_config
 from .policy import supports_target
+from .proxy import COMMAND_RESULTS
 from .onboarding import (
     CONFIRM_STEPS, TEST_COMMANDS, blocker, current_entry,
     load_draft, provider_status, steps_for, test_signature, test_target,
@@ -29,6 +32,8 @@ from .onboarding import (
 URL = "/ha_google_home_bridge_assets/panel.js"
 PANEL = "ha-google-home-bridge"
 LOCK = DOMAIN + ".onboarding_lock"
+RECEIPTS = DOMAIN + ".google_receipts"
+SYNC_COOLDOWN = DOMAIN + ".sync_cooldown"
 TEST_SOURCE_DOMAINS = {"light", "switch", "input_boolean"}
 
 
@@ -53,8 +58,41 @@ async def async_register(hass):
 async def async_show(hass):
     await panel_custom.async_register_panel(
         hass, webcomponent_name="ha-google-home-bridge", frontend_url_path=PANEL,
-        module_url=URL + "?v=7", require_admin=True, config_panel_domain=DOMAIN,
+        module_url=URL + "?v=8", require_admin=True, config_panel_domain=DOMAIN,
     )
+
+
+def listen_for_google_commands(hass, entry):
+    """Record received commands without handling them or saving Google payloads."""
+    from homeassistant.components.google_assistant import const
+
+    if not (event_type := getattr(const, "EVENT_COMMAND_RECEIVED", None)):
+        return
+    registry = er.async_get(hass)
+    receipts = hass.data[RECEIPTS] = {}
+
+    @callback
+    def received(event: Event):
+        ids = event.data.get("entity_id")
+        if not isinstance(ids, (list, tuple)):
+            return
+        records = subentries(entry)
+        for entity_id in ids:
+            if not isinstance(entity_id, str) or not (item := registry.async_get(entity_id)):
+                continue
+            key = item.unique_id if item.platform == DOMAIN else "native:" + item.id
+            if key in records and exported_entity(hass, entry, key, records[key].data) == item:
+                receipts[key] = {
+                    "at": event.time_fired.isoformat(),
+                    "signature": test_signature(entry, key, entity_id),
+                }
+
+    @callback
+    def clear():
+        hass.data.pop(RECEIPTS, None)
+
+    entry.async_on_unload(hass.bus.async_listen(event_type, received))
+    entry.async_on_unload(clear)
 
 
 def hide(hass):
@@ -82,6 +120,8 @@ async def status(hass, connection, msg):
         if pending and not restart_needed:
             draft.pop("pending_exposure")
             await hass.data[DOMAIN].async_save(draft)
+    provider = await provider_status(hass, draft["provider"], config=config) if config else {}
+    history = _archive(draft)
     devices = []
     for key, item in subentries(entry).items():
         definition = item.data
@@ -90,13 +130,27 @@ async def status(hass, connection, msg):
         state = hass.states.get(entity_id) if entity_id else None
         target = test_target(hass, entry, key, config)
         source = source_entry(hass, definition)
+        exposed = bool(config and config.enabled and entity_id and config.should_expose(entity_id))
+        signature = test_signature(entry, key, entity_id) if entity_id else None
+        evidence = history.get(draft["provider"] + ":" + key) or {}
+        checks = (evidence.get("completed") or []) if (
+            exposed and provider.get("linked") and signature and signature == evidence.get("target_signature")
+        ) else []
+        sync = evidence.get("sync_request") or {}
+        receipt = hass.data.get(RECEIPTS, {}).get(key) or {}
         devices.append({
             "key": key, "name": item.title, "profile": definition["profile"],
             "mode": definition.get("mode", "proxy"), "enabled": definition["enabled"],
             "entity_id": entity_id, "test": target[1] if target else None,
             "state": state.state if state else None,
             "source": source.entity_id if source else None,
-            "exposed": bool(config and config.enabled and entity_id and config.should_expose(entity_id)),
+            "exposed": exposed,
+            "verification": {
+                "discovered": "discovery" in checks, "control": "control" in checks, "feedback": "feedback" in checks,
+                "sync_at": sync.get("at") if exposed and provider.get("linked") and signature and signature == sync.get("signature") else None,
+                "received_at": receipt.get("at") if signature and signature == receipt.get("signature") else None,
+                "bridge_result": hass.data.get(COMMAND_RESULTS, {}).get(key) if definition.get("mode") != "native" else None,
+            },
             "capabilities": capabilities(hass, state, config),
         })
     connection.send_result(msg["id"], {
@@ -290,7 +344,7 @@ class ManualExposureView(HomeAssistantView):
 
 @websocket_api.websocket_command({
     vol.Required("type"): DOMAIN + "/save_onboarding",
-    vol.Required("action"): vol.In(("start", "select", "advance", "back")),
+    vol.Required("action"): vol.In(("start", "select", "connect", "advance", "back")),
     vol.Optional("provider"): vol.In(("manual", "link")),
     vol.Optional("key"): str,
     vol.Optional("step"): str,
@@ -324,10 +378,14 @@ async def save(hass, connection, msg):
                 "pending_exposure": draft.get("pending_exposure", {}),
             }
             _resume(draft, msg.get("key"))
+            if native.get("linked") and draft["key"] and not draft["completed"]:
+                draft["completed"] = ["device", "test"]
+            elif not native.get("linked") and draft["route"].endswith("_existing"):
+                draft.update(route=route, completed=[])
         elif not draft["route"]:
             connection.send_error(msg["id"], "invalid_progress", "Select a connection method first.")
             return
-        elif action == "select":
+        elif action in {"select", "connect"}:
             key = msg.get("key")
             if not test_target(hass, entry, key):
                 connection.send_error(msg["id"], "unavailable", "Select a compatible, available device.")
@@ -335,6 +393,9 @@ async def save(hass, connection, msg):
             if draft.get("key") != key:
                 draft["history"] = _archive(draft)
                 _resume(draft, key)
+            if action == "connect" and draft["completed"] in ([], ["device"]):
+                if (await provider_status(hass, draft["provider"])).get("linked"):
+                    draft["completed"] = ["device", "test"]
         else:
             progress = await _progress(hass, entry, draft)
             completed = progress["completed"]
@@ -377,16 +438,19 @@ def _archive(draft):
     if draft.get("key") and draft.get("route"):
         history[draft["provider"] + ":" + draft["key"]] = {
             field: draft.get(field)
-            for field in ("completed", "tested", "signature", "target_signature", "manual_test", "route")
+            for field in ("completed", "tested", "signature", "target_signature", "manual_test", "route", "sync_request")
         }
     return history
 
 
 def _resume(draft, key):
     saved = draft.get("history", {}).get(draft["provider"] + ":" + key) if key else None
-    draft.update(key=key, completed=[], tested=[], signature=None, target_signature=None, manual_test=False)
+    draft.update(key=key, completed=[], tested=[], signature=None, target_signature=None, manual_test=False, sync_request=None)
     if saved:
+        route = draft["route"]
         draft.update(saved)
+        if route and route.endswith("_existing") and saved.get("route") != route:
+            draft.update(route=route, completed=[])
 
 
 @websocket_api.websocket_command({
@@ -539,14 +603,34 @@ async def test_device(hass, connection, msg):
     connection.send_result(msg["id"], {"state": after.state if after else "unavailable", "verified": verified})
 
 
-@websocket_api.websocket_command({vol.Required("type"): DOMAIN + "/request_sync"})
+@websocket_api.websocket_command({
+    vol.Required("type"): DOMAIN + "/request_sync", vol.Required("key"): str,
+})
 @websocket_api.require_admin
 @websocket_api.async_response
 async def request_sync(hass, connection, msg):
-    """Relay the native manual sync request under the active HA user."""
+    """Relay native sync and record the request, never claim discovery."""
     if not hass.services.has_service("google_assistant", "request_sync"):
         connection.send_error(msg["id"], "unavailable", "Native manual sync is unavailable.")
         return
+    entry = current_entry(hass)
+    key = msg["key"]
+    async with hass.data[LOCK]:
+        draft = load_draft(await hass.data[DOMAIN].async_load())
+        target = test_target(hass, entry, key)
+        if draft.get("key") != key or draft["provider"] != "manual" or not target:
+            connection.send_error(msg["id"], "unavailable", "Select an available device on the Google Developer project connection.")
+            return
+        provider = await provider_status(hass, "manual", target[0].entity_id)
+        if not provider.get("linked") or not provider.get("exposed"):
+            connection.send_error(msg["id"], "prerequisite", "Expose the device and link your Google Home account first.")
+            return
+        now = monotonic()
+        if now < hass.data.get(SYNC_COOLDOWN, 0):
+            connection.send_error(msg["id"], "sync_cooldown", "Wait 30 seconds before requesting another sync.")
+            return
+        hass.data[SYNC_COOLDOWN] = now + 30
+        signature = test_signature(entry, key, target[0].entity_id)
     try:
         await hass.services.async_call(
             "google_assistant", "request_sync", {},
@@ -555,4 +639,16 @@ async def request_sync(hass, connection, msg):
     except HomeAssistantError:
         connection.send_error(msg["id"], "sync_failed", "The native sync action reported an error.")
         return
-    connection.send_result(msg["id"], {"status": "requested"})
+    at = dt_util.utcnow().isoformat()
+    async with hass.data[LOCK]:
+        draft = load_draft(await hass.data[DOMAIN].async_load())
+        if draft.get("key") == key and draft["provider"] == "manual":
+            draft["sync_request"] = {"signature": signature, "at": at}
+            await hass.data[DOMAIN].async_save(draft)
+        elif current_entry(hass) is entry and key in subentries(entry):
+            history = draft.setdefault("history", {})
+            saved = history.get("manual:" + key)
+            if saved:
+                saved["sync_request"] = {"signature": signature, "at": at}
+                await hass.data[DOMAIN].async_save(draft)
+    connection.send_result(msg["id"], {"status": "requested", "at": at})

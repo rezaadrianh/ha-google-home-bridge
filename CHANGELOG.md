@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.0-rc.8
+
+- Add guided one-tap and ON/OFF devices through **Add service**, including action review and a route to use an existing helper.
+- Point mapping errors at the affected action and preserve form values for correction.
+- Add persistent switch-position feedback and guided all/any feedback from real devices.
+- Reuse linked connections from the new device's setup link. Show exposure, sync requests, Google command observations, and user confirmations separately.
+- Simplify device cards and add examples for Gaming Time and existing helpers.
+
 ## 1.0.0-rc.7
 
 - Make the Home Assistant device test optional. Select **Next** to continue to exposure without running a device command. Google Home verification remains a separate step.

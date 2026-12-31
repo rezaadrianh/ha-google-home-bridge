@@ -8,6 +8,10 @@ Google Home app version, locale, device profile and actual result.
 | HACS and Marketplace install | The integration appears in Integrations. Add service opens the device wizard and the saved record appears on the integration page. |
 | Upgrade from RC4 | Desklamp keeps its existing device registry ID, entity ID, provider exposure and matching tests. |
 | Optional local test | Select Next without testing and check that no device action runs. Test ON and Test OFF remain available. |
+| One-tap button | Add from Integrations and run an inspectable HA automation twice from Google Home. Verify the expected actions each time and the return to OFF. |
+| Guided ON/OFF | Add both sequences, review, and test both directions. Restart HA, verify the last position or real-source feedback, and confirm the restart executed no actions. |
+| Blocked action and helper | An unresolved Device target gets an action number. Fix it using an explicit supported entity or choose an existing helper. The rest of the form stays filled while correcting the error. |
+| Google command evidence | Requesting sync does not mark discovery or control. After a Google command, compare HA reception, Bridge execution, and the physical outcome. |
 | New Link | Select a device, expose it before linking, then confirm discovery, a Google command and state feedback |
 | Existing Link | The wizard skips creating a new account link. Verify exposure, discovery and both control directions |
 | Link with YAML filter | The panel directs the user to the existing YAML path |
